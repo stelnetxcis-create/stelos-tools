@@ -6,12 +6,15 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.telecom.TelecomManager
+import android.telephony.PhoneStateListener
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
+import androidx.annotation.RequiresApi
 import dev.ii.tools.link.LinkHub
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +46,7 @@ object CallWatcher {
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
     private var listener: NotificationListenerService? = null
-    private var callback: TelephonyCallback? = null
+    private var callback: Any? = null
     private var state = "idle"
     private var name = ""
     /** We muted the ringer for "silence": put it back when the call is over. */
@@ -65,19 +68,45 @@ object CallWatcher {
         listener = service
         if (callback != null || !isEnabled(service) || !hasPermissions(service)) return
         val tm = service.getSystemService(TelephonyManager::class.java) ?: return
-        val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
-            override fun onCallStateChanged(callState: Int) = onState(callState)
+        val registered = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            registerApi31(service, tm)
+        } else {
+            registerLegacy(tm)
         }
-        runCatching { tm.registerTelephonyCallback(service.mainExecutor, cb) }.onSuccess {
-            callback = cb
+        if (registered != null) {
+            callback = registered
             _running.value = true
             LinkHub.announceCaps()
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun registerApi31(service: NotificationListenerService, tm: TelephonyManager): TelephonyCallback? {
+        val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+            override fun onCallStateChanged(callState: Int) = onState(callState)
+        }
+        return runCatching { tm.registerTelephonyCallback(service.mainExecutor, cb); cb }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun registerLegacy(tm: TelephonyManager): PhoneStateListener? {
+        val cb = object : PhoneStateListener() {
+            override fun onCallStateChanged(callState: Int, phoneNumber: String?) = onState(callState)
+        }
+        return runCatching { tm.listen(cb, PhoneStateListener.LISTEN_CALL_STATE); cb }.getOrNull()
+    }
+
     fun stop() {
         val cb = callback ?: return
-        listener?.getSystemService(TelephonyManager::class.java)?.unregisterTelephonyCallback(cb)
+        val tm = listener?.getSystemService(TelephonyManager::class.java)
+        if (tm != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cb is TelephonyCallback) {
+                runCatching { tm.unregisterTelephonyCallback(cb) }
+            } else if (cb is PhoneStateListener) {
+                @Suppress("DEPRECATION")
+                runCatching { tm.listen(cb, PhoneStateListener.LISTEN_NONE) }
+            }
+        }
         callback = null
         _running.value = false
         if (state != "idle") onState(TelephonyManager.CALL_STATE_IDLE)

@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import dev.ii.tools.BuildConfig
+import dev.ii.tools.diag.AppLog
 import dev.ii.tools.link.LinkHub
 import dev.ii.tools.link.LinkStatus
 import kotlinx.coroutines.CoroutineScope
@@ -40,14 +41,18 @@ class ScreenSocket(
 ) : ScreenSession {
     companion object {
         private const val PATH = "/iilink/1/screen"
-        // About 130 ms at 60 fps: a GC pause or a slow surface must not cost a key frame.
-        private const val MAX_QUEUED_FRAMES = 8
+        // ~100 ms at 120 fps, ~200 ms at 60 fps: a GC pause or a slow surface must not cost a key frame.
+        private const val MAX_QUEUED_FRAMES = 12
+        // Generous room while MediaCodec initializes lazily on the first packet (~80-150 ms at 120 fps).
+        private const val STARTUP_MAX_QUEUED_FRAMES = 32
         // Short: a stream waiting for a key frame shows a frozen picture until it comes.
         private const val IDR_COOLDOWN_MS = 500L
         private const val SEND_QUEUE_LIMIT = 64L * 1024L
         private const val PING_INTERVAL_MS = 1_000L
         private const val RECONNECT_MS = 9_000L
         private const val RECONNECT_BACKOFF_MS = 300L
+        private const val UDP_SILENT_FALLBACK_SECS = 3
+        private const val DECODER_STALL_SECS = 3
     }
 
     private class Frame(val kind: Int, val pts: Long, val data: ByteArray)
@@ -70,11 +75,15 @@ class ScreenSocket(
     @Volatile private var awaitingKey = false
     @Volatile private var udp: ScreenUdp? = null
     @Volatile private var fecPct = 0
+    @Volatile private var pcSendingFps = 0
     @Volatile private var lastRttMs: Int? = null
     @Volatile private var lastStats: ScreenStats? = null
     @Volatile private var audio: ScreenAudio? = null
     private var audioGen = 0
     private var audioLastPts = -1L
+    private var udpSilentSecs = 0
+    private var noDecodeSecs = 0
+    private var lastStallIdrAt = 0L
     private var reconnectJob: Job? = null
 
     // Off the codec's callback thread: releasing a MediaCodec from its own callback can hang.
@@ -114,6 +123,10 @@ class ScreenSocket(
             val m = runCatching { JSONObject(text) }.getOrNull() ?: return
             when (m.optString("t")) {
                 "udp" -> startUdp(m)
+                "encoder" -> applyEncoderInfo(
+                    m.optString("encoder"),
+                    if (m.has("refresh")) m.optBoolean("refresh") else null,
+                )
                 "pong" -> {
                     val sent = pings.remove(m.optInt("id")) ?: return
                     val recv = System.nanoTime()
@@ -128,8 +141,12 @@ class ScreenSocket(
                 }
                 "stats" -> {
                     // screen.rs: Wi-Fi sessions refresh on every encoder but VA-API.
-                    refreshing = m.optString("encoder") in setOf("nvenc", "x264")
+                    applyEncoderInfo(
+                        m.optString("encoder"),
+                        if (m.has("refresh")) m.optBoolean("refresh") else null,
+                    )
                     fecPct = m.optInt("fec", 0)
+                    pcSendingFps = m.optInt("fps", 0)
                     metrics.pcCaptureMs = if (m.has("cap") && !m.isNull("cap")) m.optInt("cap") else null
                     metrics.pcCaptureMaxMs = if (m.has("capmax") && !m.isNull("capmax")) m.optInt("capmax") else null
                     val bitrateBps = m.optLong("bitrate", 0L)
@@ -156,12 +173,34 @@ class ScreenSocket(
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             Log.w(StreamMetrics.TAG, "socket closed: $code $reason")
+            AppLog.w("SecondScreen", "wifi socket closed: $code $reason")
             handleDisconnect(webSocket)
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             Log.w(StreamMetrics.TAG, "socket failed: $t")
+            AppLog.w("SecondScreen", "wifi socket failed: ${t.javaClass.simpleName}: ${t.message}")
             handleDisconnect(webSocket)
+        }
+    }
+
+    /**
+     * Updates whether the PC's encoder uses intra refresh (NVENC, x264). If a drop happened
+     * before this was known, `awaitingKey` would deadlock forever because a refreshing encoder
+     * emits no periodic key frames and ignores non-forced `idr`: clear it once decoded, or
+     * ask for a forced IDR if we never decoded a key frame at all.
+     */
+    @Synchronized
+    private fun applyEncoderInfo(encoder: String, refresh: Boolean?) {
+        val isRefresh = refresh ?: (encoder in setOf("nvenc", "x264"))
+        refreshing = isRefresh
+        if (isRefresh && awaitingKey) {
+            if (decoder.hasDecoded) {
+                awaitingKey = false
+                Log.i(StreamMetrics.TAG, "cleared awaitingKey (refreshing encoder $encoder)")
+            } else {
+                requestIdr(force = true)
+            }
         }
     }
 
@@ -193,16 +232,18 @@ class ScreenSocket(
             return
         }
         metrics.received(pts)
+        val hasDecoded = decoder.hasDecoded
         if (kind == 2) {
             awaitingKey = false
         } else if (awaitingKey) {
             // A frame whose references were dropped draws smears: hold the last picture,
             // and ask again if the first request went unanswered.
-            requestIdr()
+            requestIdr(force = !hasDecoded)
             return
         }
-        if (frameQueue.size > MAX_QUEUED_FRAMES) {
-            if (refreshing) {
+        val queueLimit = if (hasDecoded) MAX_QUEUED_FRAMES else STARTUP_MAX_QUEUED_FRAMES
+        if (frameQueue.size > queueLimit) {
+            if (refreshing && hasDecoded) {
                 // Skip the backlog and go on: the encoder refreshes the picture in waves,
                 // so the damage heals within a second without a key frame.
                 Log.w(StreamMetrics.TAG, "backlog ${frameQueue.size} frames: dropped (refreshing encoder)")
@@ -219,7 +260,7 @@ class ScreenSocket(
                     // Every later frame needs the dropped ones: none until a key frame.
                     frameQueue.removeIf { it.kind == 1 }
                     Log.w(StreamMetrics.TAG, "backlog: dropped, waiting for a key frame")
-                    requestIdr()
+                    requestIdr(force = !hasDecoded)
                     if (kind != 2) {
                         awaitingKey = true
                         return
@@ -271,11 +312,12 @@ class ScreenSocket(
     /** A UDP frame parity couldn't rebuild: the frames after it need it. */
     @Synchronized
     private fun udpFrameLost() {
-        if (refreshing) return // the encoder heals the picture by itself
-        Log.w(StreamMetrics.TAG, "udp: frame lost, waiting for a key frame")
+        val hasDecoded = decoder.hasDecoded
+        if (refreshing && hasDecoded) return // the encoder heals the picture by itself
+        Log.w(StreamMetrics.TAG, "udp: frame lost, waiting for a key frame (hasDecoded=$hasDecoded)")
         frameQueue.removeIf { it.kind == 1 }
         awaitingKey = true
-        requestIdr()
+        requestIdr(force = !hasDecoded)
     }
 
     fun start() {
@@ -298,7 +340,42 @@ class ScreenSocket(
                         if (BuildConfig.DEBUG) Log.i(StreamMetrics.TAG, "udp pkts=${c.packets} rebuilt=${c.rebuilt} lost=${c.lost} loss=${"%.1f".format(c.lossPct)}% fec=$fecPct%")
                         // The PC sizes its parity to the loss it causes here.
                         if (open) ws?.send(JSONObject().put("t", "net").put("loss", c.lossPct.toDouble()).put("lost", c.lost).toString())
+                        // If UDP is a one-way black hole (PC sends frames, phone sees 0 packets),
+                        // drop UDP and tell the PC to fall back to the WebSocket immediately.
+                        if (c.packets == 0 && pcSendingFps > 0) {
+                            udpSilentSecs++
+                            if (udpSilentSecs >= UDP_SILENT_FALLBACK_SECS) {
+                                udpSilentSecs = 0
+                                AppLog.w("SecondScreen", "udp silent ${UDP_SILENT_FALLBACK_SECS}s (pcFps=$pcSendingFps); falling back to ws")
+                                udp?.stop()
+                                udp = null
+                                if (open) ws?.send("""{"t":"udp","on":false}""")
+                                requestIdr(force = true)
+                            }
+                        } else {
+                            udpSilentSecs = 0
+                        }
                     }
+                }
+                // Watchdog: if the PC is sending frames but nothing has decoded for several
+                // seconds, force a fresh IDR so a stuck decoder or missed key frame recovers.
+                if (open && sent > 5 && pcSendingFps > 0) {
+                    val lastDec = decoder.lastDecodedAtNs
+                    val stalled = lastDec == 0L || (System.nanoTime() - lastDec) > 1_500_000_000L
+                    if (stalled) {
+                        noDecodeSecs++
+                        val nowMs = SystemClock.elapsedRealtime()
+                        if (noDecodeSecs >= DECODER_STALL_SECS && nowMs - lastStallIdrAt >= 3_000L) {
+                            lastStallIdrAt = nowMs
+                            AppLog.w("SecondScreen", "video stalled ${noDecodeSecs}s (pcFps=$pcSendingFps awaitingKey=$awaitingKey refreshing=$refreshing decoded=${decoder.hasDecoded}); forcing IDR")
+                            if (refreshing && decoder.hasDecoded) awaitingKey = false
+                            requestIdr(force = true)
+                        }
+                    } else {
+                        noDecodeSecs = 0
+                    }
+                } else {
+                    noDecodeSecs = 0
                 }
                 val w = ws
                 if (open && w != null) {
@@ -330,6 +407,9 @@ class ScreenSocket(
         // The PC offers UDP again on the next socket.
         udp?.stop()
         udp = null
+        udpSilentSecs = 0
+        noDecodeSecs = 0
+        pcSendingFps = 0
         val now = SystemClock.elapsedRealtime()
         if (droppedAt == 0L) droppedAt = now
         if (now - droppedAt >= RECONNECT_MS) {
@@ -362,13 +442,14 @@ class ScreenSocket(
         }
     }
 
-    private fun requestIdr() {
+    private fun requestIdr(force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         val prev = lastIdrAt.get()
         if (now - prev < IDR_COOLDOWN_MS) return
         if (lastIdrAt.compareAndSet(prev, now)) {
-            Log.w(StreamMetrics.TAG, "asking the PC for a key frame")
-            if (open) ws?.send("""{"t":"idr"}""")
+            Log.w(StreamMetrics.TAG, "asking the PC for a key frame (force=$force)")
+            val msg = if (force) """{"t":"idr","force":true}""" else """{"t":"idr"}"""
+            if (open) ws?.send(msg)
         }
     }
 

@@ -308,8 +308,21 @@ internal class CameraEngine(ctx: Context, private val out: Output) {
             sessionOutputs.forEach { b.addTarget(it) }
             b.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
             fpsRange(c, settings.fps)?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
-            c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.let {
-                b.set(CaptureRequest.CONTROL_ZOOM_RATIO, settings.zoom.coerceIn(it.lower, it.upper))
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.let {
+                    b.set(CaptureRequest.CONTROL_ZOOM_RATIO, settings.zoom.coerceIn(it.lower, it.upper))
+                }
+            } else if (settings.zoom > 1f) {
+                val active = c.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                val maxZ = (c.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f).coerceAtLeast(1f)
+                if (active != null && maxZ > 1f) {
+                    val z = settings.zoom.coerceIn(1f, maxZ)
+                    val cw = (active.width() / z).toInt()
+                    val ch = (active.height() / z).toInt()
+                    val dx = (active.width() - cw) / 2
+                    val dy = (active.height() - ch) / 2
+                    b.set(CaptureRequest.SCALER_CROP_REGION, Rect(dx, dy, dx + cw, dy + ch))
+                }
             }
             c.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)?.let { r ->
                 val ev = if (settings.exposure >= 0) settings.exposure * r.upper else -settings.exposure * r.lower
@@ -374,10 +387,14 @@ internal class CameraEngine(ctx: Context, private val out: Output) {
             if (constantBitrate()) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
             // Real time: no B-frames to wait for, every key frame decodable on its own (a
             // PC that restarts its decoder picks up at the next one).
-            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            }
             setInteger(MediaFormat.KEY_LATENCY, 1)
             setInteger(MediaFormat.KEY_PRIORITY, 0)
-            setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
+            }
             if (supportsHigh()) {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
                 setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
@@ -438,7 +455,7 @@ internal class CameraEngine(ctx: Context, private val out: Output) {
 
     private fun avcCaps(): MediaCodecInfo.CodecCapabilities? = runCatching {
         MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-            .firstOrNull { it.isEncoder && MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes && !it.isSoftwareOnly }
+            .firstOrNull { it.isEncoder && MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes && !isSoftwareCodec(it) }
             ?.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
     }.getOrNull()
 
@@ -538,7 +555,7 @@ internal object Sizes {
         // Only what the hardware encoder takes too (low-end ones top out below 1080p).
         val video = runCatching {
             MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-                .firstOrNull { it.isEncoder && MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes && !it.isSoftwareOnly }
+                .firstOrNull { it.isEncoder && MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes && !isSoftwareCodec(it) }
                 ?.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)?.videoCapabilities
         }.getOrNull()
         val both = forCodec.intersect(forPreview).filter {
@@ -552,3 +569,10 @@ internal object Sizes {
             ?: target
     }
 }
+
+private fun isSoftwareCodec(info: MediaCodecInfo): Boolean =
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        info.isSoftwareOnly
+    } else {
+        info.name.startsWith("OMX.google.", ignoreCase = true) || info.name.startsWith("c2.android.", ignoreCase = true)
+    }

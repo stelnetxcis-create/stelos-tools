@@ -96,7 +96,9 @@ abstract class ShellTile(
             action in active -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
-        tile.subtitle = if (status is LinkStatus.Online || LinkHub.pc.value == null) null else getString(R.string.tile_offline)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            tile.subtitle = if (status is LinkStatus.Online || LinkHub.pc.value == null) null else getString(R.string.tile_offline)
+        }
         tile.updateTile()
     }
 
@@ -104,7 +106,9 @@ abstract class ShellTile(
         if (LinkHub.pc.value == null) return openApp(LinkActivity::class.java)
         val t = target() ?: return openApp(RemoteActivity::class.java)
         qsTile?.apply {
-            subtitle = getString(R.string.status_connecting)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                subtitle = getString(R.string.status_connecting)
+            }
             updateTile()
         }
         scope.launch { LinkHub.runWhenReady(action, t.first) }
@@ -112,7 +116,12 @@ abstract class ShellTile(
 
     private fun openApp(screen: Class<*>) {
         val intent = Intent(this, screen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
     }
 
     override fun onDestroy() {
@@ -148,7 +157,12 @@ class ClipTile : TileService() {
 
     override fun onClick() {
         val intent = Intent(this, dev.ii.tools.clip.ClipActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
     }
 }
 
@@ -159,7 +173,7 @@ class WakeTile : TileService() {
     override fun onStartListening() {
         qsTile?.apply {
             state = if (dev.ii.tools.link.Wake.available(this@WakeTile)) Tile.STATE_INACTIVE else Tile.STATE_UNAVAILABLE
-            subtitle = null
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) subtitle = null
             updateTile()
         }
     }
@@ -168,7 +182,9 @@ class WakeTile : TileService() {
         scope.launch {
             val sent = LinkHub.wake()
             qsTile?.apply {
-                subtitle = getString(if (sent) R.string.wake_sent else R.string.wake_failed)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    subtitle = getString(if (sent) R.string.wake_sent else R.string.wake_failed)
+                }
                 updateTile()
             }
         }

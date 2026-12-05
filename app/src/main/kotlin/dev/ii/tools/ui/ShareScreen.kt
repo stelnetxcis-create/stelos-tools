@@ -65,7 +65,7 @@ data class Shared(val text: String?, val file: Uri?, val mime: String?) {
             val body = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
             // A page shared from a browser: its title as the subject, the link as the text.
             val text = listOf(subject, body).filter { it.isNotEmpty() }.distinct().joinToString("\n").ifEmpty { null }
-            val file = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            val file = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
             if (text == null && file == null) return null
             return Shared(text, file, intent.type)
         }

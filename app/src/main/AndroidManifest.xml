@@ -25,6 +25,7 @@
     <!-- In-app updater: hands the downloaded release APK to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Staying connected in the background: Doze would cut the link otherwise. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -33,6 +34,8 @@
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- Screenshots (Fase 2.7) and Phone gallery: photos and videos for the PC. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
@@ -43,6 +46,7 @@
     <!-- Optional: the PC creates and edits the phone's events. -->
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- The PC browses the phone's storage (SFTP), as with KDE Connect. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
@@ -54,10 +58,56 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- ii Vitals: read-only Health Connect access for the PC (the Vitals screen asks). -->
+    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_BASAL_BODY_TEMPERATURE" />
+    <uses-permission android:name="android.permission.health.READ_BASAL_METABOLIC_RATE" />
+    <uses-permission android:name="android.permission.health.READ_BLOOD_GLUCOSE" />
+    <uses-permission android:name="android.permission.health.READ_BLOOD_PRESSURE" />
+    <uses-permission android:name="android.permission.health.READ_BODY_FAT" />
+    <uses-permission android:name="android.permission.health.READ_BODY_TEMPERATURE" />
+    <uses-permission android:name="android.permission.health.READ_BODY_WATER_MASS" />
+    <uses-permission android:name="android.permission.health.READ_BONE_MASS" />
+    <uses-permission android:name="android.permission.health.READ_CERVICAL_MUCUS" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+    <uses-permission android:name="android.permission.health.READ_ELEVATION_GAINED" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_FLOORS_CLIMBED" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.READ_HEIGHT" />
+    <uses-permission android:name="android.permission.health.READ_HYDRATION" />
+    <uses-permission android:name="android.permission.health.READ_INTERMENSTRUAL_BLEEDING" />
+    <uses-permission android:name="android.permission.health.READ_LEAN_BODY_MASS" />
+    <uses-permission android:name="android.permission.health.READ_MENSTRUATION" />
+    <uses-permission android:name="android.permission.health.READ_MINDFULNESS" />
+    <uses-permission android:name="android.permission.health.READ_NUTRITION" />
+    <uses-permission android:name="android.permission.health.READ_OVULATION_TEST" />
+    <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.READ_POWER" />
+    <uses-permission android:name="android.permission.health.READ_RESPIRATORY_RATE" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_SEXUAL_ACTIVITY" />
+    <uses-permission android:name="android.permission.health.READ_SKIN_TEMPERATURE" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_SPEED" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_VO2_MAX" />
+    <uses-permission android:name="android.permission.health.READ_WEIGHT" />
+    <uses-permission android:name="android.permission.health.READ_WHEELCHAIR_PUSHES" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+    <!-- Only with "Send workout routes" on. -->
+    <uses-permission android:name="android.permission.health.READ_EXERCISE_ROUTES" />
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />
+    </queries>
 
     <application
         android:name=".IiToolsApp"
         android:enableOnBackInvokedCallback="true"
+        android:requestLegacyExternalStorage="true"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
@@ -201,6 +251,28 @@
             android:name=".CalendarActivity"
             android:exported="false" />
 
+        <!-- Exported for Health Connect: its "why does this app read health data" link opens
+             the Vitals screen, whose first lines say what is read and where it goes. -->
+        <activity
+            android:name=".VitalsActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Android 14+: Health Connect shows its permission sheet only to an app with this alias. -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".VitalsActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
         <activity
             android:name=".DrawActivity"
             android:screenOrientation="sensorLandscape"
@@ -241,6 +313,15 @@
         <activity
             android:name=".UpdateActivity"
             android:exported="false" />
+
+        <!-- After an update: deletes the APK that carried it and its notice. -->
+        <receiver
+            android:name=".update.UpdateCleanup"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- The webcam, held sideways like the camera it stands for. singleTop: the
              "start" notification reaches an open screen instead of stacking another. -->
@@ -348,9 +429,10 @@
                 android:resource="@xml/deck_widget_info" />
         </receiver>
 
-        <!-- The shell's desktop widgets on the home screen (dev.ii.tools.widgets). -->
+        <!-- The shell's desktop widgets on the home screen (dev.ii.tools.widgets, Android 12+ only). -->
         <receiver
             android:name=".widgets.PosterMediaWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_poster">
             <intent-filter>
@@ -363,6 +445,7 @@
 
         <receiver
             android:name=".widgets.DeckMediaWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_deck">
             <intent-filter>
@@ -375,6 +458,7 @@
 
         <receiver
             android:name=".widgets.HaloMediaWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_halo">
             <intent-filter>
@@ -387,6 +471,7 @@
 
         <receiver
             android:name=".widgets.CoverMediaWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_cover">
             <intent-filter>
@@ -399,6 +484,7 @@
 
         <receiver
             android:name=".widgets.MonthTallWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_month_tall">
             <intent-filter>
@@ -411,6 +497,7 @@
 
         <receiver
             android:name=".widgets.BloomClockWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_bloom">
             <intent-filter>
@@ -423,6 +510,7 @@
 
         <receiver
             android:name=".widgets.WeatherStripWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_weather_strip">
             <intent-filter>
@@ -435,6 +523,7 @@
 
         <receiver
             android:name=".widgets.WeatherMonolithWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_weather_monolith">
             <intent-filter>
@@ -447,6 +536,7 @@
 
         <receiver
             android:name=".widgets.DateTypeWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_date_type">
             <intent-filter>
@@ -459,6 +549,7 @@
 
         <receiver
             android:name=".widgets.DateShapesWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_date_shapes">
             <intent-filter>
@@ -471,6 +562,7 @@
 
         <receiver
             android:name=".widgets.DateBannerWidget"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false"
             android:label="@string/wl_date_banner">
             <intent-filter>
@@ -484,6 +576,7 @@
         <!-- Date widgets: midnight, clock, zone and language changes. -->
         <receiver
             android:name=".widgets.DateTick"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.TIME_SET" />
@@ -495,11 +588,13 @@
         <!-- The weather widgets' half-hourly refresh (an inexact, non-wakeup alarm). -->
         <receiver
             android:name=".widgets.WeatherTick"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false" />
 
         <!-- Transport keys on the media widgets. -->
         <receiver
             android:name=".widgets.MediaWidgetAction"
+            android:enabled="@bool/shell_widgets_enabled"
             android:exported="false" />
 
         <!-- Keeps the app alive while "Stay connected" is on. -->

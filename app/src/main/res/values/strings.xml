@@ -32,6 +32,10 @@
     <string name="link_title">Connect to PC</string>
     <string name="pair_title">Pair with your PC</string>
     <string name="pair_scan">Scan QR code</string>
+    <string name="pair_paste">Paste pairing link</string>
+    <string name="pair_paste_placeholder">iilink://pair?…</string>
+    <string name="pair_connect">Connect</string>
+    <string name="pair_scanner_unavailable">Google’s QR scanner isn’t available on this phone. Paste the pairing link below or scan with another QR app.</string>
     <string name="pair_working">Pairing…</string>
     <string name="pair_invalid">That is not an Stelnet Tools pairing code.</string>
     <string name="problem_unreachable">Can’t reach the PC. Is it on, and on the same network?</string>
@@ -230,6 +234,30 @@
     <string name="cal_calendars">Calendars</string>
     <string name="cal_calendars_hint">A calendar turned off here never leaves the phone. Which ones show on the PC is chosen in the shell.</string>
     <string name="cal_read_only">read only</string>
+    <string name="vitals_title">Vitals</string>
+    <string name="vitals_hint">Your health data (steps, heart rate, sleep, workouts, body measurements and anything else your watch and apps record) for Stelnet Vitals on the PC. It is only read, never changed, and goes only to your paired PCs over the link\'s encrypted connection; nothing is uploaded anywhere.</string>
+    <string name="vitals_waiting_hint">No PC has asked yet. On the PC, turn on Vitals in Settings → Stelnet Tools.</string>
+    <string name="vitals_sources">Sources</string>
+    <string name="vitals_hc">Health Connect</string>
+    <string name="vitals_hc_granted">Every type, the full history, and in the background while linked</string>
+    <string name="vitals_hc_partial">Some types, the history or background reads are not allowed</string>
+    <string name="vitals_hc_denied">Read every type, the full history, and in the background while linked</string>
+    <string name="vitals_hc_unavailable">Health Connect is not available on this phone</string>
+    <string name="vitals_samsung">Samsung Health</string>
+    <string name="vitals_samsung_on">Read directly: more history, and heart rate minutes after it is measured</string>
+    <string name="vitals_samsung_not_built">Not in this build; Health Connect reads every type</string>
+    <string name="vitals_samsung_not_installed">Samsung Health is not installed</string>
+    <string name="vitals_samsung_dev_mode">Turn on developer mode for data read in Samsung Health; Health Connect is used meanwhile</string>
+    <string name="vitals_samsung_permission">Read your Samsung Health data directly</string>
+    <string name="vitals_samsung_error">Samsung Health did not answer; Health Connect is used meanwhile</string>
+    <string name="vitals_share">Share with the PC</string>
+    <string name="vitals_routes">Send workout routes</string>
+    <string name="vitals_routes_body">Where you walked, ran or rode, drawn on the PC\'s workout sheet. Off, routes never leave the phone</string>
+    <string name="vitals_status_off">Off</string>
+    <string name="vitals_status_perm">Needs a health source</string>
+    <string name="vitals_status_waiting">Waiting for the PC</string>
+    <string name="vitals_status_asked">Shared with %1$s</string>
+    <string name="vitals_status_sent">Shared with %1$s · %2$s</string>
     <string name="data_share">Share with the PC</string>
     <string name="perm_contacts">Contacts</string>
     <string name="perm_contacts_body">To show your contacts and their photos on the PC.</string>
@@ -451,6 +479,26 @@
     <string name="home_workspace">Workspace %1$d</string>
     <string name="home_lock">Lock</string>
     <string name="home_locked">Locked</string>
+    <string name="home_unlock_title">Unlock shell</string>
+    <string name="home_unlock_placeholder">Shell password</string>
+    <string name="home_unlock_action">Unlock</string>
+    <string name="home_unlock_checking">Unlocking…</string>
+    <string name="home_unlock_show_password">Show password</string>
+    <string name="home_unlock_hide_password">Hide password</string>
+    <string name="home_unlock_err_wrong">Incorrect password</string>
+    <string name="home_unlock_err_busy">Unlock already in progress</string>
+    <string name="home_unlock_err_disabled">Remote control is off in Stelnet Tools settings</string>
+    <string name="home_unlock_err_unavailable">Remote unlock is unavailable on this lock screen</string>
+    <string name="home_unlock_err_failed">Could not unlock the PC</string>
+    <string name="home_unlock_unsupported">Update the ii shell on your PC to unlock from here</string>
+    <string name="home_unlock_bio_action">Unlock with biometrics</string>
+    <string name="home_unlock_bio_save">Save for biometric unlock</string>
+    <string name="home_unlock_bio_save_title">Save shell password</string>
+    <string name="home_unlock_bio_save_body">Authenticate to unlock this PC with biometrics</string>
+    <string name="home_unlock_bio_prompt_body">Confirm your identity to unlock the PC</string>
+    <string name="home_unlock_bio_forget">Remove saved biometrics</string>
+    <string name="home_unlock_err_bio_invalidated">Saved biometric unlock was cleared — enter the password again</string>
+    <string name="home_unlock_err_bio_failed">Biometric authentication failed</string>
     <string name="home_pc_volume">PC volume</string>
     <string name="home_live">Live · %1$s</string>
     <string name="home_paused">Paused</string>
@@ -858,6 +906,12 @@
     <string name="update_channel_desc">Silent notice when a new version of Stelnet Tools is released on GitHub.</string>
     <string name="update_notif_title">Stelnet Tools %1$s is available</string>
     <string name="update_notif_body">Tap to see what\'s new and download the update.</string>
+    <string name="update_dl_channel">Update downloads</string>
+    <string name="update_dl_channel_desc">Progress of an Stelnet Tools update being downloaded, and when it is ready to install.</string>
+    <string name="update_dl_title">Downloading Stelnet Tools %1$s</string>
+    <string name="update_dl_ready_title">Stelnet Tools %1$s is ready</string>
+    <string name="update_dl_ready_body">Tap to install the update.</string>
+    <string name="update_dl_failed_title">Couldn\'t download Stelnet Tools %1$s</string>
     <string name="home_card_live">Live activity</string>
     <string name="home_edit_title">Edit home screen</string>
     <string name="home_edit_action">Edit</string>
@@ -982,6 +1036,9 @@
     <string name="perm_widget_calendar_body">Event dots and the next event on the date widgets</string>
     <string name="perm_widget_location">Location for weather</string>
     <string name="perm_widget_location_body">Weather widgets use the phone\'s approximate location instead of the network\'s</string>
+    <string name="widget_temp_fahrenheit">Use Fahrenheit</string>
+    <string name="widget_temp_unit_f">Weather widgets show Fahrenheit (°F)</string>
+    <string name="widget_temp_unit_c">Weather widgets show Celsius (°C)</string>
     <string name="settings_widgets">Home screen widgets</string>
 
     <!-- Focus & timers -->
@@ -1071,4 +1128,21 @@
     <string name="home_card_voice_desc">Discord call controls, PC mic and active sensors</string>
     <string name="voice_card_idle">No active call</string>
     <string name="voice_card_tap">Tap to open</string>
+    <!-- Diagnostics & logs -->
+    <string name="diag_title">Diagnostics &amp; logs</string>
+    <string name="diag_send_log">Send diagnostic log</string>
+    <string name="diag_no_crashes_summary">No crashes recorded · device info, link stats and recent events</string>
+    <plurals name="diag_crashes_summary">
+        <item quantity="one">%1$d crash recorded · %2$d KB</item>
+        <item quantity="other">%1$d crashes recorded · %2$d KB</item>
+    </plurals>
+    <string name="diag_share_title">Share diagnostic log</string>
+    <string name="diag_share_short">Share</string>
+    <string name="diag_copy_short">Copy</string>
+    <string name="diag_copied">Log copied to clipboard</string>
+    <string name="diag_share_failed">Could not export the log</string>
+    <string name="diag_clear">Clear logs</string>
+    <string name="diag_clear_body">Remove saved crashes and recent events</string>
+    <string name="diag_cleared">Logs cleared</string>
+    <string name="diag_sheet_body">Includes device info, crashes, and recent events. Never includes passwords, tokens, or notification text.</string>
 </resources>

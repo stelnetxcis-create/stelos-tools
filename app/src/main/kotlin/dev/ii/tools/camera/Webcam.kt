@@ -150,11 +150,16 @@ internal object Lenses {
         val front = ids.firstOrNull { id -> chars(id)?.let { usable(it) && it.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_FRONT } == true }
         val lenses = mutableListOf<LensInfo>()
         fun lens(id: String, cameraId: String, ratio: Float, c: CameraCharacteristics): LensInfo {
-            val zr = c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+            val (zMin, zMax) = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val zr = c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+                (zr?.lower ?: 1f) to (zr?.upper ?: 1f)
+            } else {
+                1f to (c.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f).coerceAtLeast(1f)
+            }
             return LensInfo(
                 id, cameraId, ratio,
-                zoomMin = zr?.lower ?: 1f,
-                zoomMax = zr?.upper ?: 1f,
+                zoomMin = zMin,
+                zoomMax = zMax,
                 hasTorch = c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
                 manualFocus = (c.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f) > 0f,
                 stabilize = c.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
@@ -164,10 +169,15 @@ internal object Lenses {
         front?.let { id -> chars(id)?.let { lenses += lens("front", id, 1f, it) } }
         back?.let { id ->
             val c = chars(id) ?: return@let
-            val zr = c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
-            if (zr != null && zr.lower < 0.95f) lenses += lens("wide", id, Math.round(zr.lower * 10) / 10f, c)
+            val (zMin, zMax) = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val zr = c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+                (zr?.lower ?: 1f) to (zr?.upper ?: 1f)
+            } else {
+                1f to (c.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f).coerceAtLeast(1f)
+            }
+            if (zMin < 0.95f) lenses += lens("wide", id, Math.round(zMin * 10) / 10f, c)
             lenses += lens("main", id, 1f, c)
-            teleRatio(m, c, zr?.upper ?: 1f)?.let { lenses += lens("tele", id, it, c) }
+            teleRatio(m, c, zMax)?.let { lenses += lens("tele", id, it, c) }
         }
         return CameraCaps(lenses)
     }

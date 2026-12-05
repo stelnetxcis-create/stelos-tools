@@ -89,6 +89,7 @@ private fun activityFor(dest: Dest): Class<out ScreenActivity> = when (dest) {
     Dest.GALLERY -> GalleryActivity::class.java
     Dest.PHONE_DATA -> PhoneDataActivity::class.java
     Dest.CALENDAR -> CalendarActivity::class.java
+    Dest.VITALS -> VitalsActivity::class.java
     Dest.PC_LINK -> PcLinkActivity::class.java
     Dest.CALLS -> CallsActivity::class.java
     Dest.ROUTINES -> RoutinesActivity::class.java
@@ -226,7 +227,7 @@ class WallpaperActivity : ScreenActivity() {
     @Composable
     override fun Screen() = WallpaperScreen(
         shared = intent?.takeIf { it.action == Intent.ACTION_SEND }
-            ?.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java),
+            ?.let { androidx.core.content.IntentCompat.getParcelableExtra(it, Intent.EXTRA_STREAM, android.net.Uri::class.java) },
         onBack = ::finish,
         onDone = ::finish,
     )
@@ -297,7 +298,8 @@ class ShareActivity : ScreenActivity() {
     override fun Screen() = ShareScreen(
         shared = Shared.from(intent),
         // From the share sheet's top row: a file goes straight to Downloads, no questions.
-        direct = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID) == dev.ii.tools.routines.ShortcutKit.SHARE_ID,
+        direct = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+            intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID) == dev.ii.tools.routines.ShortcutKit.SHARE_ID,
         onBack = ::finish,
         onDone = ::finish,
     )
@@ -326,6 +328,11 @@ class PhoneDataActivity : ScreenActivity() {
 class CalendarActivity : ScreenActivity() {
     @Composable
     override fun Screen() = CalendarScreen(onBack = ::finish)
+}
+
+class VitalsActivity : ScreenActivity() {
+    @Composable
+    override fun Screen() = dev.ii.tools.ui.VitalsScreen(onBack = ::finish)
 }
 
 class PcLinkActivity : ScreenActivity() {

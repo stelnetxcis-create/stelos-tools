@@ -12,7 +12,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Typeface
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.DrawableRes
@@ -101,11 +104,16 @@ class DeckWidget : AppWidgetProvider() {
                 if (key == null) return@forEachIndexed
                 views.setTextViewText(LABEL_IDS[i], key.label)
                 val (bmp, tinted) = icon(ctx, key)
-                bmp?.let { views.setImageViewBitmap(ICON_IDS[i], it) }
-                if (tinted) {
-                    views.setColorStateList(ICON_IDS[i], "setImageTintList", R.color.widget_on_key)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    bmp?.let { views.setImageViewBitmap(ICON_IDS[i], it) }
+                    if (tinted) {
+                        views.setColorStateList(ICON_IDS[i], "setImageTintList", R.color.widget_on_key)
+                    } else {
+                        views.setColorStateList(ICON_IDS[i], "setImageTintList", null as ColorStateList?)
+                    }
                 } else {
-                    views.setColorStateList(ICON_IDS[i], "setImageTintList", null as ColorStateList?)
+                    val out = if (bmp != null && tinted) tintBitmap(bmp, ContextCompat.getColor(ctx, R.color.widget_on_key)) else bmp
+                    out?.let { views.setImageViewBitmap(ICON_IDS[i], it) }
                 }
                 if (key.isFolder) {
                     val open = Intent(ctx, DeckActivity::class.java)
@@ -181,5 +189,12 @@ class DeckWidget : AppWidgetProvider() {
             val h = (src.height * scale).toInt().coerceAtLeast(1)
             return Bitmap.createScaledBitmap(src, w, h, true)
         }
+
+        private fun tintBitmap(src: Bitmap, color: Int): Bitmap =
+            Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888).also { dst ->
+                Canvas(dst).drawBitmap(src, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+                })
+            }
     }
 }

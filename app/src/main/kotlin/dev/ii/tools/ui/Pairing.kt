@@ -2,6 +2,7 @@
 
 package dev.ii.tools.ui
 
+import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -15,21 +16,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,6 +45,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import dev.ii.tools.R
+import dev.ii.tools.diag.AppLog
 import dev.ii.tools.link.LinkHub
 import dev.ii.tools.link.LinkStatus
 import dev.ii.tools.link.PairingUri
@@ -46,25 +54,55 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 /** The pairing code scanner (Google's, no camera permission) and what it last read. */
-class PairScanner(val scan: () -> Unit, val invalid: Boolean)
+class PairScanner(
+    val scan: () -> Unit,
+    val invalid: Boolean,
+    val unavailable: Boolean,
+    val submitLink: (String) -> Boolean,
+)
 
 @Composable
 fun rememberPairScanner(): PairScanner {
     val ctx = LocalContext.current
     var invalid by remember { mutableStateOf(false) }
+    var unavailable by remember { mutableStateOf(false) }
+    val submit = remember {
+        { raw: String ->
+            val uri = PairingUri.parse(raw.trim())
+            if (uri != null) {
+                invalid = false
+                unavailable = false
+                LinkHub.pair(uri)
+                true
+            } else {
+                invalid = true
+                false
+            }
+        }
+    }
     val scan = remember {
         {
             invalid = false
-            val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-            GmsBarcodeScanning.getClient(ctx, options).startScan()
-                .addOnSuccessListener { code ->
-                    val uri = PairingUri.parse(code.rawValue)
-                    if (uri != null) LinkHub.pair(uri) else invalid = true
-                }
+            unavailable = false
+            runCatching {
+                val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+                GmsBarcodeScanning.getClient(ctx, options).startScan()
+                    .addOnSuccessListener { code ->
+                        val uri = PairingUri.parse(code.rawValue)
+                        if (uri != null) LinkHub.pair(uri) else invalid = true
+                    }
+                    .addOnFailureListener { e ->
+                        AppLog.w("Pair", "GMS barcode scanner failed: ${e.message}")
+                        unavailable = true
+                    }
+            }.onFailure { e ->
+                AppLog.w("Pair", "GMS barcode scanner threw: ${e.message}")
+                unavailable = true
+            }
             Unit
         }
     }
-    return PairScanner(scan, invalid)
+    return PairScanner(scan, invalid, unavailable, submit)
 }
 
 /** Android 17's nearby devices permission, re-read on every return. */
@@ -117,6 +155,9 @@ fun PairContent(status: LinkStatus, scanner: PairScanner, network: NetworkPermis
                 }
             }
         }
+        val ctx = LocalContext.current
+        var showPaste by remember { mutableStateOf(false) }
+        var manualLink by remember { mutableStateOf("") }
         if (status is LinkStatus.Pairing) {
             LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 18.dp))
         } else {
@@ -127,8 +168,59 @@ fun PairContent(status: LinkStatus, scanner: PairScanner, network: NetworkPermis
                 height = 60.dp,
                 modifier = Modifier.fillMaxWidth(),
             )
+            TonalPill(
+                stringResource(R.string.pair_paste),
+                onClick = {
+                    val clip = runCatching {
+                        ctx.getSystemService(ClipboardManager::class.java)?.primaryClip
+                            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()
+                    }.getOrNull().orEmpty()
+                    if (PairingUri.parse(clip) != null) {
+                        scanner.submitLink(clip)
+                    } else {
+                        if (clip.isNotEmpty() && manualLink.isEmpty()) manualLink = clip
+                        showPaste = !showPaste
+                    }
+                },
+                icon = R.drawable.rounded_content_paste,
+                height = 48.dp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            AnimatedVisibility(showPaste || scanner.unavailable) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextField(
+                        value = manualLink,
+                        onValueChange = { manualLink = it },
+                        placeholder = { Text(stringResource(R.string.pair_paste_placeholder)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(20.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Layer.field,
+                            unfocusedContainerColor = Layer.field,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            if (scanner.submitLink(manualLink)) manualLink = ""
+                        }),
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilledPill(
+                        stringResource(R.string.pair_connect),
+                        onClick = { if (scanner.submitLink(manualLink)) manualLink = "" },
+                        enabled = manualLink.isNotBlank(),
+                        height = 52.dp,
+                    )
+                }
+            }
         }
         val problem = when {
+            scanner.unavailable -> stringResource(R.string.pair_scanner_unavailable)
             scanner.invalid -> stringResource(R.string.pair_invalid)
             status is LinkStatus.Offline -> problemText(status.problem, status.failure)
             else -> null

@@ -38,14 +38,14 @@ class NativeStorageFileSystemFactory : FileSystemFactory {
     override fun getUserHomeDir(session: SessionContext?): Path? = null
 
     override fun createFileSystem(session: SessionContext?): FileSystem =
-        Provider().newFileSystem(Path.of("/"), emptyMap<String, Any>())
+        Provider().newFileSystem(java.nio.file.Paths.get("/"), emptyMap<String, Any>())
 
     private inner class Provider : RootedFileSystemProvider() {
 
         // Returns the native paths of the storageDirs that are strict descendants of [path]
         private fun storageDirsUnder(path: Path): List<Path> {
             // We are rooted at "/", so the rooted and the native paths are the same
-            val nativePath = Path.of(path.toAbsolutePath().normalize().toString())
+            val nativePath = java.nio.file.Paths.get(path.toAbsolutePath().normalize().toString())
             return storageDirs.filter { it.nameCount > nativePath.nameCount && it.startsWith(nativePath) }
         }
 

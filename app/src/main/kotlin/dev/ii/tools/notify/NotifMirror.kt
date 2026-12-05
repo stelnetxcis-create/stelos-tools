@@ -350,19 +350,27 @@ object NotifMirror {
     private fun images(ctx: Context, n: Notification): Pair<String?, String?> {
         val e = n.extras
         val picture = runCatching {
-            e.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java)
-                ?: e.getParcelable(Notification.EXTRA_PICTURE_ICON, Icon::class.java)?.loadDrawable(ctx)?.toBitmap()
+            androidx.core.os.BundleCompat.getParcelable(e, Notification.EXTRA_PICTURE, Bitmap::class.java)
+                ?: if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    androidx.core.os.BundleCompat.getParcelable(e, Notification.EXTRA_PICTURE_ICON, Icon::class.java)?.loadDrawable(ctx)?.toBitmap()
+                } else {
+                    null
+                }
         }.getOrNull()
         val large = runCatching { n.getLargeIcon()?.loadDrawable(ctx)?.toBitmap() }.getOrNull()
         val largeIsContent = large != null && kotlin.math.abs(large.width.toFloat() / large.height.coerceAtLeast(1) - 1f) > 0.08f
         val content = picture ?: large?.takeIf { largeIsContent }
         // Chat apps (Telegram) may leave the large icon out and put the photo on the
         // last message's sender.
-        val person = large?.takeIf { !largeIsContent } ?: runCatching {
-            Notification.MessagingStyle.Message
-                .getMessagesFromBundleArray(e.getParcelableArray(Notification.EXTRA_MESSAGES, android.os.Parcelable::class.java))
-                .lastOrNull()?.senderPerson?.icon?.loadDrawable(ctx)?.toBitmap()
-        }.getOrNull()
+        val person = large?.takeIf { !largeIsContent } ?: if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            runCatching {
+                Notification.MessagingStyle.Message
+                    .getMessagesFromBundleArray(androidx.core.os.BundleCompat.getParcelableArray(e, Notification.EXTRA_MESSAGES, android.os.Parcelable::class.java))
+                    .lastOrNull()?.senderPerson?.icon?.loadDrawable(ctx)?.toBitmap()
+            }.getOrNull()
+        } else {
+            null
+        }
         return encode(content, IMAGE_MAX) to encode(person, AVATAR_MAX)
     }
 

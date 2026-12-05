@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 /**
  * The PC's sound during a Wi-Fi second-screen session: Opus packets of 10 ms (screen.rs
  * `Audio`, kinds 8 and 9 on the screen socket) decoded by the phone's codec and played at
- * once. Adapts its target cushion (40–200 ms) to packet arrival jitter and underruns,
+ * once. Adapts its target cushion (40–400 ms) to packet arrival jitter and underruns,
  * conceals short PTS gaps, skips whole packets before decoding when far behind, and
  * re-opens the decoder from the last OpusHead if the codec fails.
  */
@@ -27,12 +27,12 @@ class ScreenAudio {
         const val FRAME_US = 10_000L
         const val FRAME_SAMPLES = RATE / 100
         const val MIN_TARGET_MS = 40
-        const val MAX_TARGET_MS = 200
+        const val MAX_TARGET_MS = 400
         const val MARGIN_MS = 35.0
-        const val SKIP_SLACK_MS = 30
-        const val TRACK_BUFFER_MS = 400
-        const val MAX_CONCEAL_FRAMES = 20
-        const val UNDERRUN_BOOST_MS = 25.0
+        const val SKIP_SLACK_MS = 70
+        const val TRACK_BUFFER_MS = 800
+        const val MAX_CONCEAL_FRAMES = 30
+        const val UNDERRUN_BOOST_MS = 35.0
     }
 
     private class Packet(val config: Boolean, val pts: Long, val arrivedNs: Long, val data: ByteArray)
@@ -122,7 +122,7 @@ class ScreenAudio {
         val t = track
         val trackMs = if (t != null) (bufferedFrames(t) * 1000L / RATE).toInt() else 0
         val totalMs = trackMs + queue.size * FRAME_MS + FRAME_MS
-        if (totalMs > targetMs + SKIP_SLACK_MS) catchingUp = true
+        if (playing && totalMs > targetMs + SKIP_SLACK_MS) catchingUp = true
         if (catchingUp && totalMs <= targetMs) catchingUp = false
 
         if (catchingUp) {
@@ -161,8 +161,8 @@ class ScreenAudio {
         if (stablePackets >= 100) {
             stablePackets = 0
             if (underrunBoostMs > 0.0) {
-                // Back down within a few seconds once the Wi-Fi calms: the boost is latency.
-                underrunBoostMs = (underrunBoostMs - 8.0).coerceAtLeast(0.0)
+                // Back down gradually once the link calms so high-jitter links don't oscillate.
+                underrunBoostMs = (underrunBoostMs - 2.0).coerceAtLeast(0.0)
                 updateTarget()
             }
         }

@@ -56,6 +56,8 @@ class ScreenUdp(
     }
     @Volatile private var running = true
     private var helloCounter = 0L
+    // Scratch nonce owned exclusively by receiveLoop() to avoid per-packet allocations.
+    private val rxNonce = ByteArray(12)
 
     private class Block(val k: Int, val m: Int) {
         val shards = arrayOfNulls<ByteArray>(k + m)
@@ -72,6 +74,7 @@ class ScreenUdp(
 
     private val frames = HashMap<Int, Asm>()
     private var next: Int? = null
+    private var deliveredAny = false
 
     // Counts for the once-a-second report, reset there. The PC numbers every datagram, so
     // the gaps between the lowest and highest numbers seen are the packets the air lost.
@@ -138,70 +141,100 @@ class ScreenUdp(
     private fun nonce(direction: Int, counter: Long): ByteArray =
         ByteBuffer.allocate(12).putInt(direction).putLong(counter).array()
 
+    private fun fillRxNonce(direction: Int, counter: Long): ByteArray {
+        rxNonce[0] = (direction shr 24).toByte()
+        rxNonce[1] = (direction shr 16).toByte()
+        rxNonce[2] = (direction shr 8).toByte()
+        rxNonce[3] = direction.toByte()
+        for (i in 0..7) {
+            rxNonce[4 + i] = (counter shr (56 - i * 8)).toByte()
+        }
+        return rxNonce
+    }
+
     private fun receiveLoop() {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val buf = ByteArray(2048)
         val pkt = DatagramPacket(buf, buf.size)
-        while (running) {
-            try {
-                socket.receive(pkt)
-            } catch (_: SocketTimeoutException) {
-                flush()
-                continue
-            } catch (e: Exception) {
-                if (running) Log.w(StreamMetrics.TAG, "udp receive: $e")
-                break
-            }
-            val n = pkt.length
-            if (n >= AUDIO_HEADER + TAG && buf[0] == MAGIC && buf[1] == T_AUDIO) {
-                audio(cipher, buf, n)
-                continue
-            }
-            if (n < HEADER + TAG || buf[0] != MAGIC || buf[1] != T_SHARD) continue
-            val bb = ByteBuffer.wrap(buf, 0, n)
-            val counter = bb.getLong(2)
-            val seq = bb.getInt(10)
-            val len = bb.getInt(14)
-            val block = buf[18].toInt() and 0xFF
-            val blocks = buf[19].toInt() and 0xFF
-            val shard = buf[20].toInt() and 0xFF
-            val k = buf[21].toInt() and 0xFF
-            val m = buf[22].toInt() and 0xFF
-            if (blocks == 0 || block >= blocks || k == 0 || shard >= k + m || len < 0) continue
-            // Counted before anything is skipped: parity that arrives after its frame was
-            // rebuilt still arrived, and uncounted it read as loss (which raised the parity).
-            counted(counter)
-            val n0 = next
-            if (n0 != null && seq - n0 < 0) continue // a frame already shown or given up
-            val plain = try {
-                cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(128, nonce(0, counter)))
-                cipher.updateAAD(buf, 0, HEADER)
-                cipher.doFinal(buf, HEADER, n - HEADER)
-            } catch (_: Exception) {
-                continue // not ours, or damaged
-            }
-            if (next == null) next = seq
-            val asm = frames.getOrPut(seq) { Asm(len, blocks) }
-            if (asm.complete || asm.blocks.size != blocks) {
-                flush()
-                continue
-            }
-            val b = asm.blocks[block] ?: Block(k, m).also { asm.blocks[block] = it }
-            if (b.done || b.k != k || b.m != m || b.shards[shard] != null) continue
-            b.shards[shard] = plain
-            b.have++
-            if (b.have >= k) {
-                var dataMissing = false
-                for (i in 0 until k) if (b.shards[i] == null) { dataMissing = true; break }
-                if (dataMissing) {
-                    if (!Fec.reconstruct(b.shards, k, m)) continue
-                    recovered++
+        try {
+            while (running) {
+                try {
+                    socket.receive(pkt)
+                } catch (_: SocketTimeoutException) {
+                    flush()
+                    continue
+                } catch (e: Exception) {
+                    if (running) Log.w(StreamMetrics.TAG, "udp receive: $e")
+                    break
                 }
-                b.done = true
-                asm.blocksDone++
-                if (asm.complete) asm.completeAtNs = System.nanoTime()
+                try {
+                    val n = pkt.length
+                    if (n >= AUDIO_HEADER + TAG && buf[0] == MAGIC && buf[1] == T_AUDIO) {
+                        audio(cipher, buf, n)
+                        continue
+                    }
+                    if (n < HEADER + TAG || buf[0] != MAGIC || buf[1] != T_SHARD) continue
+                    val bb = ByteBuffer.wrap(buf, 0, n)
+                    val counter = bb.getLong(2)
+                    val seq = bb.getInt(10)
+                    val len = bb.getInt(14)
+                    val block = buf[18].toInt() and 0xFF
+                    val blocks = buf[19].toInt() and 0xFF
+                    val shard = buf[20].toInt() and 0xFF
+                    val k = buf[21].toInt() and 0xFF
+                    val m = buf[22].toInt() and 0xFF
+                    if (blocks == 0 || block >= blocks || k == 0 || shard >= k + m || len < 0) continue
+                    // Counted before anything is skipped: parity that arrives after its frame was
+                    // rebuilt still arrived, and uncounted it read as loss (which raised the parity).
+                    counted(counter)
+                    val n0 = next
+                    if (n0 != null && seq - n0 < 0) {
+                        // Before any frame is delivered, allow initial UDP reordering (e.g. frame 1
+                        // codec config arriving just after frame 2) instead of dropping frame 1.
+                        if (!deliveredAny && n0 - seq in 1..8) {
+                            next = seq
+                        } else {
+                            continue // a frame already shown or given up
+                        }
+                    }
+                    val plain = try {
+                        cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(128, fillRxNonce(0, counter)))
+                        cipher.updateAAD(buf, 0, HEADER)
+                        cipher.doFinal(buf, HEADER, n - HEADER)
+                    } catch (_: Exception) {
+                        continue // not ours, or damaged
+                    }
+                    if (next == null) next = seq
+                    val asm = frames.getOrPut(seq) { Asm(len, blocks) }
+                    if (asm.complete || asm.blocks.size != blocks) {
+                        flush()
+                        continue
+                    }
+                    val b = asm.blocks[block] ?: Block(k, m).also { asm.blocks[block] = it }
+                    if (b.done || b.k != k || b.m != m || b.shards[shard] != null) continue
+                    b.shards[shard] = plain
+                    b.have++
+                    if (b.have >= k) {
+                        var dataMissing = false
+                        for (i in 0 until k) if (b.shards[i] == null) { dataMissing = true; break }
+                        if (dataMissing) {
+                            if (!Fec.reconstruct(b.shards, k, m)) continue
+                            recovered++
+                        }
+                        b.done = true
+                        asm.blocksDone++
+                        if (asm.complete) asm.completeAtNs = System.nanoTime()
+                    }
+                    flush()
+                } catch (e: Exception) {
+                    if (running) Log.w(StreamMetrics.TAG, "udp packet: $e")
+                }
             }
-            flush()
+        } finally {
+            // Never leave helloLoop telling the PC UDP is alive if receiveLoop exited.
+            running = false
+            runCatching { socket.close() }
+            hello.interrupt()
         }
     }
 
@@ -212,7 +245,7 @@ class ScreenUdp(
     private fun audio(cipher: Cipher, buf: ByteArray, n: Int) {
         val counter = ByteBuffer.wrap(buf, 0, n).getLong(2)
         val plain = try {
-            cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(128, nonce(0, counter)))
+            cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(128, fillRxNonce(0, counter)))
             cipher.updateAAD(buf, 0, AUDIO_HEADER)
             cipher.doFinal(buf, AUDIO_HEADER, n - AUDIO_HEADER)
         } catch (_: Exception) {
@@ -238,6 +271,7 @@ class ScreenUdp(
             if (asm != null && asm.complete) {
                 frames.remove(n)
                 next = n + 1
+                deliveredAny = true
                 onFrame(assemble(asm))
                 continue
             }
@@ -246,9 +280,21 @@ class ScreenUdp(
             val overtaken = frames.entries.any { (seq, a) ->
                 seq - n > 0 && a.complete && now - a.completeAtNs > LOSS_WAIT_MS * 1_000_000
             }
-            if (!overtaken) return
+            if (!overtaken) {
+                // Bound memory if many consecutive frames are incomplete under heavy loss.
+                if (frames.size > 64) {
+                    frames.remove(n)
+                    next = n + 1
+                    deliveredAny = true
+                    lost++
+                    onLost()
+                    continue
+                }
+                return
+            }
             frames.remove(n)
             next = n + 1
+            deliveredAny = true
             lost++
             onLost()
         }

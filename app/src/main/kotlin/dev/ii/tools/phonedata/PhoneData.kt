@@ -22,6 +22,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.provider.ContactsContract
 import android.telephony.TelephonyManager
+import androidx.core.content.ContextCompat
 import dev.ii.tools.link.LinkHub
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +63,12 @@ object PhoneData {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val CONTACTS = Manifest.permission.READ_CONTACTS
-    val BLUETOOTH = Manifest.permission.BLUETOOTH_CONNECT
+    val BLUETOOTH: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Manifest.permission.BLUETOOTH_CONNECT
+    } else {
+        Manifest.permission.BLUETOOTH
+    }
+    fun needsBluetoothPermission(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     private val btGetBatteryLevel: Method? by lazy {
         runCatching { BluetoothDevice::class.java.getMethod("getBatteryLevel") }.getOrNull()
@@ -86,7 +92,9 @@ object PhoneData {
 
     fun isEnabled(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, true)
     fun canReadContacts(c: Context) = c.checkSelfPermission(CONTACTS) == PackageManager.PERMISSION_GRANTED
-    fun canReadBluetooth(c: Context) = c.checkSelfPermission(BLUETOOTH) == PackageManager.PERMISSION_GRANTED
+    fun canReadBluetooth(c: Context) =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            c.checkSelfPermission(BLUETOOTH) == PackageManager.PERMISSION_GRANTED
 
     fun setEnabled(c: Context, on: Boolean) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, on).apply()
@@ -145,7 +153,7 @@ object PhoneData {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
         }
-        c.registerReceiver(r, filter, Context.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(c, r, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiver = r
         syncBluetoothReceiver()
         // The network the phone is on changes what a routine on the PC can condition on.
@@ -216,7 +224,7 @@ object PhoneData {
             addAction(ACTION_BATTERY_LEVEL_CHANGED)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
         }
-        c.registerReceiver(r, filter, Context.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(c, r, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         btReceiver = r
     }
 
@@ -355,7 +363,10 @@ object PhoneData {
             // which no installed app gets: only the overall level is readable.
             if (level !in 0..100) continue
 
-            val name = runCatching { device.alias?.takeIf { it.isNotBlank() } ?: device.name?.takeIf { it.isNotBlank() } }
+            val name = runCatching {
+                val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) device.alias else null
+                alias?.takeIf { it.isNotBlank() } ?: device.name?.takeIf { it.isNotBlank() }
+            }
                 .getOrNull()
                 ?.trim()
                 ?: "Bluetooth"

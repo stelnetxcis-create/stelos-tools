@@ -51,7 +51,7 @@ object WidgetPreviews {
         val f = Frame(ctx, w.designW, w.designH, width ?: (w.designW / 120f * cell).roundToInt(), height ?: (w.designH / 120f * cell).roundToInt(), stretch = w.stretch)
         when (w) {
             is MediaWidget -> media(playing).let { w.drawMedia(ctx, f, it); w.drawProgress(ctx, f, it) }
-            is WeatherWidget -> w.drawWeather(ctx, f, PhoneWeather.cached(ctx) ?: weather())
+            is WeatherWidget -> w.drawWeather(ctx, f, PhoneWeather.cached(ctx) ?: weather(ctx))
             else -> w.draw(ctx, f, 0)
         }
         return f
@@ -72,7 +72,7 @@ object WidgetPreviews {
         positionMs = 83_000, durationMs = 243_000, canSeek = true, canPrevious = true, canNext = true, open = null,
     )
 
-    fun weather(): PhoneWeather.Data {
+    fun weather(ctx: Context? = null): PhoneWeather.Data {
         val today = LocalDate.now()
         val codes = listOf(116, 113, 296, 386, 122, 332, 248)
         val max = listOf(27, 30, 22, 19, 24, 12, 18)
@@ -81,6 +81,7 @@ object WidgetPreviews {
             sunrise = LocalTime.of(5, 50), sunset = LocalTime.of(18, 40),
             days = (0 until 7).map { PhoneWeather.Day(today.plusDays(it.toLong()), codes[it], max[it], max[it] - 9) },
             fetched = System.currentTimeMillis(),
+            fahrenheit = ctx?.let { PhoneWeather.useFahrenheit(it) } ?: PhoneWeather.systemFahrenheit(),
         )
     }
 }

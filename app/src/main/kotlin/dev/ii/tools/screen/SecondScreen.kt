@@ -4,6 +4,7 @@ import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Display
 import android.view.WindowManager
+import dev.ii.tools.diag.AppLog
 import dev.ii.tools.link.LinkHub
 import dev.ii.tools.link.LinkStatus
 import dev.ii.tools.link.MirrorRadio
@@ -107,6 +108,7 @@ object SecondScreen {
 
     @Volatile private var appCtx: Context? = null
     @Volatile private var activeSession: ScreenSession? = null
+    @Volatile private var lastRequestedTransport: String = "auto"
 
     private val _monitors = MutableStateFlow<List<PcMonitor>>(emptyList())
     val monitors: StateFlow<List<PcMonitor>> = _monitors.asStateFlow()
@@ -270,13 +272,23 @@ object SecondScreen {
         LinkHub.sendJson(JSONObject().put("t", "screen").put("a", "draw"))
     }
 
-    fun start(ctx: Context, mode: String) {
+    fun start(ctx: Context, mode: String, forceTransport: String? = null) {
         appCtx = ctx.applicationContext
         // The whole display, cutout included, held sideways: the extended output's size.
-        val b = ctx.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        val wm = ctx.getSystemService(WindowManager::class.java)
+        val b = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            wm.maximumWindowMetrics.bounds
+        } else {
+            val dm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            android.graphics.Rect(0, 0, dm.widthPixels, dm.heightPixels)
+        }
         val p = prefs(ctx).value ?: ScreenPrefs()
         val hasWifi = LinkHub.shell.value?.caps?.contains("screenWifi") == true
-        val transport = if (hasWifi) p.transport else "usb"
+        val transport = forceTransport ?: if (hasWifi) p.transport else "usb"
+        lastRequestedTransport = transport
+        AppLog.i("SecondScreen", "start mode=$mode transport=$transport")
         _state.value = ScreenState.Starting(mode)
         LinkHub.sendJson(
             JSONObject().put("t", "screen").put("a", "start").put("mode", mode)
@@ -290,7 +302,8 @@ object SecondScreen {
         )
     }
 
-    fun stop() {
+    fun stop(onlyToken: String? = null) {
+        if (onlyToken != null && (_state.value as? ScreenState.Ready)?.token != onlyToken) return
         MirrorRadio.release("screen")
         _stats.value = null
         _audio.value = false
@@ -304,12 +317,27 @@ object SecondScreen {
 
     /** The stream broke on this side (the socket, the decoder). */
     fun failed(code: String) {
+        AppLog.w("SecondScreen", "failed: $code")
         stop()
         _state.value = ScreenState.Failed(code)
     }
 
+    /** USB TCP couldn't connect at all: in auto mode, fall back to Wi-Fi rather than failing. */
+    fun usbConnectFailed(mode: String) {
+        val ctx = appCtx
+        val hasWifi = LinkHub.shell.value?.caps?.contains("screenWifi") == true
+        if (lastRequestedTransport == "auto" && hasWifi && ctx != null) {
+            AppLog.w("SecondScreen", "usb connect failed in auto mode; retrying over wifi")
+            stop()
+            start(ctx, mode, forceTransport = "wifi")
+            return
+        }
+        failed("stream")
+    }
+
     fun onMessage(m: JSONObject) {
         m.optString("err").ifEmpty { null }?.let {
+            AppLog.w("SecondScreen", "pc err: $it")
             MirrorRadio.release("screen")
             _stats.value = null
             _audio.value = false
@@ -344,6 +372,7 @@ object SecondScreen {
                 val w = m.optInt("w", 1920)
                 val h = m.optInt("h", 1080)
                 val orient = m.optString("orient", "").ifEmpty { if (h > w) "portrait" else "landscape" }
+                AppLog.i("SecondScreen", "ready mode=${m.optString("mode", "extend")} transport=$transport ${w}x$h")
                 _state.value = ScreenState.Ready(
                     mode = m.optString("mode", "extend"),
                     port = m.optInt("port", 0),

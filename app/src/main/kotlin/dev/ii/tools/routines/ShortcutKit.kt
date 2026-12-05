@@ -72,7 +72,7 @@ object ShortcutKit {
             .setIcon(Icon.createWithResource(c, R.drawable.rounded_computer))
             .setIntent(Intent(Intent.ACTION_MAIN).setClassName(c, "dev.ii.tools.MainActivity"))
             .setCategories(setOf(SHARE_CATEGORY))
-            .setLongLived(true)
+            .apply { if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) setLongLived(true) }
             .build()
         val list = listOf(share) + manual.map { r ->
             ShortcutInfo.Builder(c, "rule_${r.id}")

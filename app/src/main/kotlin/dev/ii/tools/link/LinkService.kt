@@ -39,7 +39,12 @@ class LinkService : Service() {
             return START_NOT_STICKY
         }
         try {
-            startForeground(NOTIFICATION_ID, notification(LinkHub.status.value), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            val type = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            } else {
+                0
+            }
+            androidx.core.app.ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(LinkHub.status.value), type)
         } catch (_: Exception) {
             // Refused from the background: [sync] tries again when the app comes to the front.
             stopSelf()

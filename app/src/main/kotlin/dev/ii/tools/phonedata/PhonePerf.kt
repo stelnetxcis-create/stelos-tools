@@ -185,9 +185,14 @@ object PhonePerf {
 
     private fun thermal(c: Context): JSONObject {
         val pm = c.getSystemService(PowerManager::class.java)
-        val o = JSONObject().put("status", pm?.currentThermalStatus ?: 0)
+        val status = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) pm?.currentThermalStatus ?: 0 else 0
+        val o = JSONObject().put("status", status)
         // 1.0 is the point where the system throttles; NaN when the device cannot tell.
-        val headroom = runCatching { pm?.getThermalHeadroom(0) }.getOrNull()
+        val headroom = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            runCatching { pm?.getThermalHeadroom(0) }.getOrNull()
+        } else {
+            null
+        }
         o.put("headroom", if (headroom == null || headroom.isNaN()) JSONObject.NULL else headroom.toDouble())
         return o
     }

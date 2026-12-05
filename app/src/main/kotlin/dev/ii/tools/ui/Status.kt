@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +27,8 @@ fun readDeviceStatus(ctx: Context): DeviceStatus {
     val nm = ctx.getSystemService(NotificationManager::class.java)
     return DeviceStatus(
         listenerGranted = nm.isNotificationListenerAccessGranted(ComponentName(ctx, LiveListener::class.java)),
-        postGranted = ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+        postGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
     )
 }
 

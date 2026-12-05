@@ -200,6 +200,8 @@ object LinkHub {
     private const val ALWAYS = "always"
     private const val QUIET_MS = 300_000L
     private const val REPLY_TIMEOUT_MS = 5_000L
+    /** PAM fail-delay can take a few seconds before rejecting a wrong password. */
+    private const val UNLOCK_TIMEOUT_MS = 12_000L
     private const val FILE_CHUNK = 256 * 1024
     /** OkHttp closes a socket whose queue passes 16 MiB; stay well under it. */
     private const val FILE_QUEUE = 2L * 1024 * 1024
@@ -591,8 +593,11 @@ object LinkHub {
     /** Bytes still waiting to go to the controlled PC: a backlog means the link is behind. */
     fun queued(): Long = sel?.socket?.queueSize() ?: 0L
 
-    fun sendToPc(key: String, m: JSONObject): Boolean =
-        online().firstOrNull { it.key == key }?.socket?.send(m.toString()) == true
+    fun sendToPc(key: String, m: JSONObject): Boolean = sendRawToPc(key, m.toString())
+
+    /** [sendToPc] for a message already serialized (Vitals pages, sized to fit a frame). */
+    fun sendRawToPc(key: String, text: String): Boolean =
+        online().firstOrNull { it.key == key }?.socket?.send(text) == true
 
     private var burstJob: Job? = null
 
@@ -639,6 +644,7 @@ object LinkHub {
         FileServer.caps(app).forEach { caps.put(it) }
         Gallery.caps(app).forEach { caps.put(it) }
         PhoneUsage.caps(app).forEach { caps.put(it) }
+        dev.ii.tools.vitals.Vitals.caps(app).forEach { caps.put(it) }
         dev.ii.tools.camera.Webcam.caps(app).forEach { caps.put(it) }
         dev.ii.tools.mic.Mic.caps(app).forEach { caps.put(it) }
         MirrorRadio.caps(app).forEach { caps.put(it) }
@@ -932,7 +938,8 @@ object LinkHub {
                 val caps = cm.getNetworkCapabilities(n) ?: return@any false
                 caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
                     caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ||
-                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_USB)
+                    (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_USB))
             }
         }.getOrDefault(true)
     }
@@ -1101,6 +1108,7 @@ object LinkHub {
         if (owns("mic")) dev.ii.tools.mic.Mic.onLinkLost()
         if (owns("mirror")) MirrorRadio.onLinkLost()
         dev.ii.tools.calendar.PhoneCalendar.onLinkLost(link.key)
+        dev.ii.tools.vitals.Vitals.onLinkLost(link.key)
         dev.ii.tools.phonedata.PhonePerf.onLinkLost(link.key)
         if (alone) {
             PhoneUsage.onLinkDisconnected()
@@ -1305,6 +1313,7 @@ object LinkHub {
                 if (link.has("dnd")) DndSync.report()
                 if (link.has("media")) PhoneMedia.sendAll()
                 PhoneUsage.onShellHello(app)
+                dev.ii.tools.vitals.Vitals.onShellHello(app, link.key, link.has("vitals"))
                 NotifMirror.onShellHello(app)
                 Gallery.syncObserver(app)
                 if (selected) {
@@ -1368,6 +1377,8 @@ object LinkHub {
                 "photos" -> m.optJSONArray("keys")?.let { k -> PhoneData.onPhotosAsked(List(k.length()) { k.optString(it) }) }
                 "phoneUsage" -> PhoneUsage.onGet(app, m.optString("since"))
                 "calendar" -> dev.ii.tools.calendar.PhoneCalendar.onAsked(app, link.key, m)
+                "vitals" -> dev.ii.tools.vitals.Vitals.onGet(app, link.key, m)
+                "vitalsRoute" -> dev.ii.tools.vitals.Vitals.onRoute(app, link.key, m.optString("id"))
             }
             "calendarEdit" -> dev.ii.tools.calendar.PhoneCalendar.onEdit(app, link.key, m)
             "notifAct" -> NotifMirror.command(m)
@@ -1459,6 +1470,12 @@ object LinkHub {
     /** Asks the controlled PC's shell to run [actionId]: null once it confirms, else why not ("locked"…). */
     suspend fun run(actionId: String, arg: Any? = null): String? = run(sel, actionId, arg)
 
+    /** Verifies [password] against the controlled PC's lock screen: null on unlock, else the error code. */
+    suspend fun unlock(password: String): String? = run(sel, "unlock", password, UNLOCK_TIMEOUT_MS)
+
+    /** Unlocks the PC's lock screen directly after local biometric verification. */
+    suspend fun unlockBiometric(): String? = run(sel, "unlockBio", null, UNLOCK_TIMEOUT_MS)
+
     /**
      * Runs a `voice` command with immediate optimistic state on the controlled PC,
      * rolling back if the shell refuses.
@@ -1518,14 +1535,14 @@ object LinkHub {
         send("voice", JSONObject().put("a", "userVolume").put("id", userId).put("vol", clamped))
     }
 
-    private suspend fun run(link: PcLink?, actionId: String, arg: Any?): String? {
+    private suspend fun run(link: PcLink?, actionId: String, arg: Any?, timeoutMs: Long = REPLY_TIMEOUT_MS): String? {
         val ws = link?.socket ?: return "offline"
         val id = nextId.getAndIncrement()
         val reply = CompletableDeferred<String?>()
         link.pending[id] = reply
         ws.send(command(id, actionId, arg))
         // Wrapped: a null reply means "done", which a bare withTimeoutOrNull would confuse with a timeout.
-        val outcome = withTimeoutOrNull(REPLY_TIMEOUT_MS) { Reply(reply.await()) }
+        val outcome = withTimeoutOrNull(timeoutMs) { Reply(reply.await()) }
         link.pending.remove(id)
         return if (outcome == null) "timeout" else outcome.code
     }
@@ -1777,7 +1794,13 @@ object LinkHub {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val m = runCatching { JSONObject(text) }.getOrNull() ?: return
-                if (!first.isCompleted) first.complete(m) else handle(link, m)
+                if (!first.isCompleted) {
+                    first.complete(m)
+                } else {
+                    runCatching { handle(link, m) }.onFailure {
+                        dev.ii.tools.diag.AppLog.e("LinkHub", "handle ${m.optString("t")} failed", it)
+                    }
+                }
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {

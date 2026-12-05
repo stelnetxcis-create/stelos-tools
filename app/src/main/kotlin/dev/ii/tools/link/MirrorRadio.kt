@@ -123,7 +123,7 @@ object MirrorRadio {
 
     private fun acquireLocksLocked(appCtx: Context) {
         val wm = appCtx.getSystemService(WifiManager::class.java) ?: return
-        if (lowLatencyLock == null) {
+        if (lowLatencyLock == null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             lowLatencyLock = runCatching {
                 wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "ii:mirror_low_latency").apply {
                     setReferenceCounted(false)

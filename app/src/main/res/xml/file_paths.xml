@@ -3,6 +3,10 @@
      and the PC's wallpaper for the phone's wallpaper app. -->
 <paths>
     <cache-path name="clip" path="clip/" />
+    <cache-path name="diag" path="diag/" />
     <cache-path name="updates" path="updates/" />
     <files-path name="wallsync" path="wallsync/" />
+    <!-- Android 9 fallbacks for PC screenshots and downloads saved to external storage. -->
+    <external-path name="shots" path="Pictures/Stelnet Tools/" />
+    <external-path name="downloads" path="Download/" />
 </paths>

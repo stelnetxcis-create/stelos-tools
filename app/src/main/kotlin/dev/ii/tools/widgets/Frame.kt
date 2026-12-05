@@ -1,5 +1,6 @@
 package dev.ii.tools.widgets
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.res.ColorStateList
@@ -41,6 +42,8 @@ enum class Role(@ColorRes val color: Int) {
  * resolve on the launcher's side from resources, so a wallpaper or dark mode change
  * repaints without us. Coordinates are the shell's design units.
  */
+// Shell widgets are disabled below API 31 (@bool/shell_widgets_enabled + ShellWidget guards).
+@SuppressLint("NewApi", "InlinedApi")
 class Frame(
     val ctx: Context,
     /** The shell's design size; [w] x [h] is what this cell gives it. */

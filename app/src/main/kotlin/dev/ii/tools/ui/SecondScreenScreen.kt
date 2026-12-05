@@ -403,17 +403,25 @@ fun SecondScreenView(onDone: () -> Unit) {
     val audioOn by SecondScreen.audio.collectAsStateWithLifecycle()
     val p = prefs ?: ScreenPrefs()
     val ready = state as? ScreenState.Ready
+    val sessionToken = remember { ready?.token }
 
     DisposableEffect(Unit) {
         view.keepScreenOn = true
         val window = (view.context as? Activity)?.window
-        window?.attributes = window?.attributes?.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+        window?.attributes = window?.attributes?.apply {
+            layoutInDisplayCutoutMode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         val bars = window?.let { WindowCompat.getInsetsController(it, view) }
         bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
             view.keepScreenOn = false
-            SecondScreen.stop()
+            // Only stop if this session is still active (don't wipe a Failed state or a fallback Starting).
+            if (sessionToken != null) SecondScreen.stop(onlyToken = sessionToken)
         }
     }
     // The panel at its highest refresh while the PC's screen is up: an adaptive-refresh
@@ -422,7 +430,12 @@ fun SecondScreenView(onDone: () -> Unit) {
     DisposableEffect(Unit) {
         val act = view.context as? Activity
         val window = act?.window
-        val display = act?.display
+        val display = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            act?.display
+        } else {
+            @Suppress("DEPRECATION")
+            act?.windowManager?.defaultDisplay
+        }
         val cur = display?.mode
         val best = display?.supportedModes
             ?.filter { cur == null || (it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight) }
@@ -559,8 +572,12 @@ fun SecondScreenView(onDone: () -> Unit) {
                                         it.start()
                                     }
                                 } else {
-                                    ScreenStream(r.port, r.token, r.width, r.height, h.surface) { failed ->
-                                        if (failed) SecondScreen.failed("stream") else SecondScreen.stop()
+                                    ScreenStream(r.port, r.token, r.width, r.height, h.surface) { failed, connectFailed ->
+                                        when {
+                                            connectFailed -> SecondScreen.usbConnectFailed(r.mode)
+                                            failed -> SecondScreen.failed("stream")
+                                            else -> SecondScreen.stop(onlyToken = r.token)
+                                        }
                                     }.also {
                                         SecondScreen.attachSession(it)
                                         it.start()

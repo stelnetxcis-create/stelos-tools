@@ -70,13 +70,15 @@ fun LiveScreen(onBack: () -> Unit) {
                         granted = status.listenerGranted,
                         onGrant = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                     )
-                    PermissionRow(
-                        title = stringResource(R.string.perm_post),
-                        body = stringResource(R.string.perm_post_body),
-                        icon = R.drawable.rounded_notifications_active,
-                        granted = status.postGranted,
-                        onGrant = { postLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                    )
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        PermissionRow(
+                            title = stringResource(R.string.perm_post),
+                            body = stringResource(R.string.perm_post_body),
+                            icon = R.drawable.rounded_notifications_active,
+                            granted = status.postGranted,
+                            onGrant = { postLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                        )
+                    }
                 }
             }
         }

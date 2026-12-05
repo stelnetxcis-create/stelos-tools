@@ -26,9 +26,12 @@ fun PcLinkScreen(onBack: () -> Unit) {
     var handoff by remember { mutableStateOf(dev.ii.tools.media.Handoff.isEnabled(ctx)) }
     var files by remember { mutableStateOf(FileServer.isEnabled(ctx)) }
     var mirrorRadio by remember { mutableStateOf(MirrorRadio.isEnabled(ctx)) }
-    var filesGranted by remember { mutableStateOf(FileServer.hasPermission()) }
+    var filesGranted by remember { mutableStateOf(FileServer.hasPermission(ctx)) }
+    val askFiles = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { filesGranted = FileServer.hasPermission(ctx) }
     LifecycleResumeEffect(Unit) {
-        filesGranted = FileServer.hasPermission()
+        filesGranted = FileServer.hasPermission(ctx)
         mirrorRadio = MirrorRadio.isEnabled(ctx)
         onPauseOrDispose { }
     }
@@ -57,7 +60,10 @@ fun PcLinkScreen(onBack: () -> Unit) {
                         body = stringResource(R.string.perm_files_body),
                         icon = R.drawable.rounded_folder_open,
                         granted = false,
-                        onGrant = { ctx.startActivity(FileServer.permissionIntent(ctx)) },
+                        onGrant = {
+                            if (FileServer.needsRuntimePermission()) askFiles.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            else ctx.startActivity(FileServer.permissionIntent(ctx))
+                        },
                     )
                 }
             }

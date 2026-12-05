@@ -8,23 +8,31 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +63,8 @@ import dev.ii.tools.calls.CallWatcher
 import dev.ii.tools.clip.ClipHistory
 import dev.ii.tools.clip.ClipSync
 import dev.ii.tools.clip.ClipWatchService
+import dev.ii.tools.diag.AppLog
+import dev.ii.tools.diag.LogSummary
 import dev.ii.tools.files.FileServer
 import dev.ii.tools.focus.FocusPrefs
 import dev.ii.tools.gallery.Gallery
@@ -84,7 +96,9 @@ import dev.ii.tools.usage.PhoneUsage
 import dev.ii.tools.ui.theme.Expressive
 import dev.ii.tools.update.AppUpdate
 import dev.ii.tools.voice.VoicePrefs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import dev.ii.tools.calendar.PhoneCalendar
@@ -140,7 +154,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
             photos = ShotSync.canWatch(ctx),
             gallery = Gallery.hasPermission(ctx),
             galleryImages = Gallery.canReadImages(ctx),
-            files = FileServer.hasPermission(),
+            files = FileServer.hasPermission(ctx),
             usageAccess = PhoneUsage.hasPermission(ctx),
             restricted = ClipWatchService.restricted(ctx),
             copyService = ClipWatchService.isEnabled(ctx),
@@ -193,10 +207,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
         Gallery.onPermissionChanged(ctx)
     }
     val askPost = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { s = read() }
+    val askFiles = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { s = read() }
     // Optional, for the home screen widgets: they redraw with what was granted.
     fun granted(p: String) = ctx.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
     var calendarOk by remember { mutableStateOf(granted(Manifest.permission.READ_CALENDAR)) }
     var locationOk by remember { mutableStateOf(granted(Manifest.permission.ACCESS_COARSE_LOCATION)) }
+    var useFahrenheit by remember { mutableStateOf(dev.ii.tools.widgets.PhoneWeather.useFahrenheit(ctx)) }
     val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         calendarOk = ok
         if (ok) dev.ii.tools.widgets.ShellWidget.refresh(ctx, *dev.ii.tools.widgets.DateData.WIDGETS)
@@ -226,6 +242,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
             PhoneCalendar.onPermissionChanged(ctx)
         }
         locationOk = granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+        useFahrenheit = dev.ii.tools.widgets.PhoneWeather.useFahrenheit(ctx)
         calShare = PhoneCalendar.isEnabled(ctx)
         calEdits = PhoneCalendar.editsAllowed(ctx)
         s = next
@@ -245,6 +262,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
 
     var confirmForget by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }
+    var showLogs by remember { mutableStateOf(false) }
+    val logSummary by AppLog.summary.collectAsStateWithLifecycle()
     val machines by LinkHub.machines.collectAsStateWithLifecycle()
     val missing = listOf(
         s.listener, s.post, s.phone, s.contacts, s.bluetooth, calendarOk, calWrite, s.photos, s.gallery, s.files, s.usageAccess, !s.restricted, s.copyService, s.battery, s.overlay, network.granted, cameraPerm.granted,
@@ -302,12 +321,16 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
         item {
             CardGroup {
                 PermissionRow(stringResource(R.string.perm_listener), stringResource(R.string.settings_listener_body), R.drawable.rounded_notifications, s.listener, listenerSettings)
-                PermissionRow(stringResource(R.string.perm_post), stringResource(R.string.settings_post_body), R.drawable.rounded_notification_add, s.post) {
-                    askPost.launch(Manifest.permission.POST_NOTIFICATIONS)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    PermissionRow(stringResource(R.string.perm_post), stringResource(R.string.settings_post_body), R.drawable.rounded_notification_add, s.post) {
+                        askPost.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
                 PermissionRow(stringResource(R.string.perm_phone), stringResource(R.string.perm_phone_body), R.drawable.rounded_call, s.phone) { askPhone.launch(CallWatcher.PERMISSIONS) }
                 PermissionRow(stringResource(R.string.perm_contacts), stringResource(R.string.perm_contacts_body), R.drawable.rounded_contacts, s.contacts) { askContacts.launch(PhoneData.CONTACTS) }
-                PermissionRow(stringResource(R.string.perm_bluetooth), stringResource(R.string.perm_bluetooth_body), R.drawable.rounded_bluetooth, s.bluetooth) { askBluetooth.launch(PhoneData.BLUETOOTH) }
+                if (PhoneData.needsBluetoothPermission()) {
+                    PermissionRow(stringResource(R.string.perm_bluetooth), stringResource(R.string.perm_bluetooth_body), R.drawable.rounded_bluetooth, s.bluetooth) { askBluetooth.launch(PhoneData.BLUETOOTH) }
+                }
                 PermissionRow(stringResource(R.string.cal_perm_read), stringResource(R.string.cal_perm_read_body), R.drawable.rounded_calendar_month, calendarOk) {
                     askCalendar.launch(PhoneCalendar.READ)
                 }
@@ -317,7 +340,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
                 PermissionRow(stringResource(R.string.perm_photos), stringResource(R.string.perm_photos_body), R.drawable.rounded_photo_library, s.photos) { askPhotos.launch(ShotSync.PERMISSION) }
                 PermissionRow(stringResource(R.string.perm_gallery), stringResource(R.string.perm_gallery_body), R.drawable.rounded_photo_library, s.gallery) { askGallery.launch(Gallery.PERMISSIONS) }
                 PermissionRow(stringResource(R.string.perm_files), stringResource(R.string.perm_files_body), R.drawable.rounded_folder_open, s.files) {
-                    ctx.startActivity(FileServer.permissionIntent(ctx))
+                    if (FileServer.needsRuntimePermission()) askFiles.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    else ctx.startActivity(FileServer.permissionIntent(ctx))
                 }
                 PermissionRow(stringResource(R.string.perm_usage), stringResource(R.string.perm_usage_body), R.drawable.rounded_schedule, s.usageAccess) {
                     ctx.startActivity(PhoneUsage.permissionIntent(ctx))
@@ -329,8 +353,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
                     cameraPerm.granted,
                     cameraPerm.request,
                 )
-                PermissionRow(stringResource(R.string.settings_restricted), stringResource(R.string.clip_step_restricted_body), R.drawable.rounded_shield, !s.restricted) {
-                    ctx.startActivity(ClipWatchService.appInfoIntent(ctx))
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    PermissionRow(stringResource(R.string.settings_restricted), stringResource(R.string.clip_step_restricted_body), R.drawable.rounded_shield, !s.restricted) {
+                        ctx.startActivity(ClipWatchService.appInfoIntent(ctx))
+                    }
                 }
                 PermissionRow(stringResource(R.string.settings_copy_service), stringResource(R.string.clip_step_service_body), R.drawable.rounded_content_paste, s.copyService) {
                     ClipWatchService.openSettings(ctx)
@@ -350,6 +376,16 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
                 PermissionRow(stringResource(R.string.perm_widget_location), stringResource(R.string.perm_widget_location_body), R.drawable.rounded_location_on, locationOk) {
                     askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                 }
+                SwitchRow(
+                    title = stringResource(R.string.widget_temp_fahrenheit),
+                    checked = useFahrenheit,
+                    onCheckedChange = {
+                        useFahrenheit = it
+                        dev.ii.tools.widgets.PhoneWeather.setUseFahrenheit(ctx, it)
+                    },
+                    icon = R.drawable.rounded_thermostat,
+                    summary = stringResource(if (useFahrenheit) R.string.widget_temp_unit_f else R.string.widget_temp_unit_c),
+                )
             }
         }
 
@@ -574,10 +610,53 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
                 )
             }
         }
+
+        item { GroupHeader(stringResource(R.string.diag_title)) }
+        item {
+            val sizeKb = ((logSummary.sizeBytes + 1023L) / 1024L).coerceAtLeast(1L)
+            val summaryText = if (logSummary.crashCount > 0) {
+                pluralStringResource(R.plurals.diag_crashes_summary, logSummary.crashCount, logSummary.crashCount, sizeKb)
+            } else {
+                stringResource(R.string.diag_no_crashes_summary)
+            }
+            CardGroup {
+                ToolRow(
+                    title = stringResource(R.string.diag_send_log),
+                    summary = summaryText,
+                    icon = R.drawable.rounded_bug_report,
+                    tint = if (logSummary.crashCount > 0) Tint.ERROR else Tint.SECONDARY,
+                    onClick = { showLogs = true },
+                    trailing = {
+                        FilledTonalButton(
+                            onClick = {
+                                if (!AppLog.shareReport(ctx)) {
+                                    Toast.makeText(ctx, R.string.diag_share_failed, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(stringResource(R.string.diag_share_short))
+                        }
+                    },
+                )
+                if (logSummary.sizeBytes > 0L) {
+                    ToolRow(
+                        title = stringResource(R.string.diag_clear),
+                        summary = stringResource(R.string.diag_clear_body),
+                        icon = R.drawable.rounded_delete,
+                        onClick = {
+                            AppLog.clear(ctx)
+                            Toast.makeText(ctx, R.string.diag_cleared, Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
+            }
+        }
         item { Hint(stringResource(R.string.settings_license), Modifier.fillMaxWidth().padding(top = 8.dp)) }
     }
 
     if (confirmForget) ForgetSheet(onDismiss = { confirmForget = false })
+    if (showLogs) DiagnosticLogSheet(summary = logSummary, onDismiss = { showLogs = false })
     if (switching) {
         PcSwitcherSheet(
             onDismiss = { switching = false },
@@ -806,6 +885,93 @@ private fun HomePreview(cards: Int) {
                     .clip(RoundedCornerShape(8.dp))
                     .background(cs.secondary.copy(alpha = 0.35f)),
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiagnosticLogSheet(summary: LogSummary, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    var report by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(summary) {
+        report = withContext(Dispatchers.IO) { AppLog.buildReport(ctx) }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Layer.pane) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconBadge(R.drawable.rounded_bug_report, if (summary.crashCount > 0) Tint.ERROR else Tint.PRIMARY)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.diag_title), style = Expressive.wide(22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.diag_sheet_body), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 160.dp, max = 340.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Layer.field)
+                    .padding(14.dp),
+            ) {
+                val text = report
+                if (text == null) {
+                    LoadingIndicator(Modifier.size(32.dp).align(Alignment.Center))
+                } else {
+                    Text(
+                        text = text,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = cs.onSurface,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledPill(
+                    text = stringResource(R.string.diag_share_short),
+                    onClick = {
+                        if (!AppLog.shareReport(ctx)) {
+                            Toast.makeText(ctx, R.string.diag_share_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    icon = R.drawable.rounded_share,
+                    modifier = Modifier.weight(1f),
+                )
+                TonalPill(
+                    text = stringResource(R.string.diag_copy_short),
+                    onClick = {
+                        val text = report ?: return@TonalPill
+                        val cm = ctx.getSystemService(ClipboardManager::class.java)
+                        cm.setPrimaryClip(ClipData.newPlainText("Stelnet Tools diagnostic log", text))
+                        Toast.makeText(ctx, R.string.diag_copied, Toast.LENGTH_SHORT).show()
+                    },
+                    icon = R.drawable.rounded_content_copy,
+                    height = 52.dp,
+                )
+                if (summary.sizeBytes > 0L) {
+                    IconButton(
+                        onClick = {
+                            AppLog.clear(ctx)
+                            Toast.makeText(ctx, R.string.diag_cleared, Toast.LENGTH_SHORT).show()
+                        },
+                        colors = IconButtonDefaults.iconButtonColors(containerColor = Layer.onPane, contentColor = cs.onSurface),
+                        modifier = Modifier.size(52.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.rounded_delete), stringResource(R.string.diag_clear))
+                    }
+                }
+            }
         }
     }
 }

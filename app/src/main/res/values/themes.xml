@@ -2,7 +2,7 @@
 <resources>
     <!-- Compose draws everything; the window theme only sets the first frame. -->
     <style name="Theme.IiTools" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/system_neutral1_10</item>
+        <item name="android:windowBackground">#FFF3EDF7</item>
     </style>
 
     <!-- The clipboard tile's moment on screen: invisible, no animation. Android lets an

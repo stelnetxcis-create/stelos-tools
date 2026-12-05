@@ -124,7 +124,7 @@ object Routines {
             addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
-        ctx.registerReceiver(power, filter, Context.RECEIVER_NOT_EXPORTED)
+        androidx.core.content.ContextCompat.registerReceiver(ctx, power, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         // The network the link is online on is home.
         scope.launch {
             LinkHub.status.collect { s ->

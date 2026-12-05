@@ -71,13 +71,15 @@ fun PhoneDataScreen(onBack: () -> Unit) {
                         granted = contacts,
                         onGrant = { ask.launch(PhoneData.CONTACTS) },
                     )
-                    PermissionRow(
-                        title = stringResource(R.string.perm_bluetooth),
-                        body = stringResource(R.string.perm_bluetooth_body),
-                        icon = R.drawable.rounded_bluetooth,
-                        granted = bluetooth,
-                        onGrant = { askBluetooth.launch(PhoneData.BLUETOOTH) },
-                    )
+                    if (PhoneData.needsBluetoothPermission()) {
+                        PermissionRow(
+                            title = stringResource(R.string.perm_bluetooth),
+                            body = stringResource(R.string.perm_bluetooth_body),
+                            icon = R.drawable.rounded_bluetooth,
+                            granted = bluetooth,
+                            onGrant = { askBluetooth.launch(PhoneData.BLUETOOTH) },
+                        )
+                    }
                     PermissionRow(
                         title = stringResource(R.string.perm_usage),
                         body = stringResource(R.string.perm_usage_body),

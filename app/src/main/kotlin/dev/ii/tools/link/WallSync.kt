@@ -88,7 +88,7 @@ object WallSync {
         main.postDelayed({ _saving.value = false }, 20_000)
     }
 
-    /** The file arrived (purpose `wallSave`): into Pictures/ii tools, to move around in the gallery. */
+    /** The file arrived (purpose `wallSave`): into Pictures/Stelnet Tools, to move around in the gallery. */
     fun saved(c: Context, file: File, name: String): Boolean {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "pc-wallpaper-${name.take(8)}.jpg")

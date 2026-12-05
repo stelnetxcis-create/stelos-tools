@@ -31,7 +31,7 @@ class WidgetSnapshot : BroadcastReceiver() {
                 if (intent.getBooleanExtra("live", false)) {
                     // The real paths: a weather fetch and the phone's media session.
                     val w = PhoneWeather.refresh(ctx, true)
-                    android.util.Log.i("WidgetSnapshot", "weather: ${w?.city} ${w?.now} code=${w?.code} days=${w?.days?.size} F=${PhoneWeather.useFahrenheit()}")
+                    android.util.Log.i("WidgetSnapshot", "weather: ${w?.city} ${w?.now} code=${w?.code} days=${w?.days?.size} F=${PhoneWeather.useFahrenheit(ctx)}")
                     val m = WidgetMedia.snapshot(ctx)
                     android.util.Log.i("WidgetSnapshot", "media: allowed=${m.allowed} player=${m.playerName} '${m.title}' playing=${m.playing} ${m.positionText}/${m.lengthText} art=${m.art?.width}")
                     return@Thread

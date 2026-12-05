@@ -49,7 +49,12 @@ class MicService : Service() {
             .setCategory(Notification.CATEGORY_SERVICE)
             .build()
         try {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            val type = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                0
+            }
+            androidx.core.app.ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type)
         } catch (_: Exception) {
             // Started from the background after all: the microphone would be refused anyway.
             Mic.stop()
@@ -64,8 +69,14 @@ class MicService : Service() {
         }
         if (wifiLock == null) {
             wifiLock = runCatching {
+                val mode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
                 getSystemService(WifiManager::class.java)
-                    .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "ii tools microphone")
+                    .createWifiLock(mode, "ii tools microphone")
                     .apply { setReferenceCounted(false); acquire() }
             }.getOrNull()
         }

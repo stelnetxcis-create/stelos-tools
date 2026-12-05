@@ -1,6 +1,7 @@
 package dev.ii.tools.screen
 
 import android.view.Surface
+import dev.ii.tools.diag.AppLog
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.OutputStream
@@ -73,7 +74,7 @@ class ScreenStream(
     private val width: Int,
     private val height: Int,
     private val surface: Surface,
-    private val onEnd: (failed: Boolean) -> Unit,
+    private val onEnd: (failed: Boolean, connectFailed: Boolean) -> Unit,
 ) : ScreenSession {
     @Volatile private var running = true
     private var socket: Socket? = null
@@ -88,10 +89,12 @@ class ScreenStream(
 
     private fun run() {
         var failed = false
+        var connected = false
         try {
             val s = Socket()
             s.tcpNoDelay = true
             s.connect(InetSocketAddress("127.0.0.1", port), 5000)
+            connected = true
             socket = s
             out = s.getOutputStream().also { it.write("$token\n".toByteArray()); it.flush() }
             val metrics = StreamMetrics()
@@ -113,12 +116,13 @@ class ScreenStream(
                 metrics.received(pts)
                 dec.feed(kind, pts, buf, 0, n)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             failed = running
+            if (failed) AppLog.w("SecondScreen", "usb stream error (connected=$connected): ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             val wasRunning = running
             stop()
-            if (wasRunning) onEnd(failed)
+            if (wasRunning) onEnd(failed, failed && !connected)
         }
     }
 

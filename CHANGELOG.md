@@ -1,5 +1,80 @@
 # Changelog
 
+## 1.6.1
+
+- **Fix Wi-Fi Mirror & Extend freezes:** resolves an `awaitingKey` deadlock with intra-refresh
+  encoders (`hevc_nvenc` / `x264`), prevents `ScreenDecoder` from initializing AVC before codec
+  config arrives, recreates the decoder on critical-frame timeouts, handles initial UDP
+  reordering and packet-error isolation, and adds a watchdog for forced IDR and instant
+  UDP → WebSocket fallback when UDP stalls.
+- **Smoother adaptive PC audio:** guards `catchingUp` with `playing` so pre-buffering never
+  drops packets, raises the adaptive ceiling to 400 ms (keeping the 40 ms floor for LAN
+  lip-sync), and slows `underrunBoostMs` decay to eliminate stutter loops on Tailscale /
+  high-jitter Wi-Fi.
+- **Android 16 OEM notification guards (issue #6):** wraps `Notification.ProgressStyle`,
+  `setShortCriticalText`, and `setRequestPromotedOngoing` in `PcLive` and `AppUpdate` with
+  automatic fallback to standard progress notifications on ROMs that omit Live Update APIs.
+- **Home PC Volume card UI:** adds inner padding to the clickable header row so `PC VOLUME` is
+  no longer clipped by the corner radius.
+
+## 1.6.0
+
+- **Vitals (contributed by @Scrimas):** shares the phone's Health Connect data (steps, heart
+  rate, sleep, calories, workouts, and history) over `Stelnet Link` with the shell's new *Stelnet Vitals*
+  app and desktop widgets, sending only days with data and falling back to the full window when
+  no steps exist in the last 30 days.
+- **Unlock shell with biometrics:** adds a direct *Unlock with biometrics* button to the
+  *Unlock shell* card on Home using Android's native `BiometricPrompt` and the new `unlockBio`
+  command, unlocking the PC without typing the shell password (password stays as fallback).
+- **Android 9+ support:** lowers `minSdk` to 28 (Android 9) with API fallbacks and manual
+  pairing link support.
+- **Fix mirroring and extend issues:** avoids Exynos `NO_MEMORY` in `ScreenDecoder` by falling
+  back across decoder tiers, and falls back to Wi-Fi when second-screen USB connect fails in
+  *Auto* mode.
+- **Temperature units toggle in Settings:** adds a *Use Fahrenheit* switch under *Settings →
+  Home screen widgets* that immediately redraws the weather widgets in °C or °F.
+
+## 1.5.2
+
+- **Lock state on Home & remote unlock:** when the PC's lock screen is active, the home hides
+  all other cards and shortcuts, keeping only the PC hero, a new M3E *Unlock shell* password
+  card (submits on Enter or button, returns wrong-password errors from PAM over the encrypted
+  link), and a pinned *Touchpad* card. On the shell, `cmd unlock` verifies via the active
+  `LockScreen`'s `PamContext` and other remote/deck/power/share/clip commands are refused with
+  `locked` while locked.
+- **In-app diagnostics & crash logs:** installs an uncaught exception handler and rotating
+  event log (`AppLog`), includes `ApplicationExitInfo` (native crashes/ANRs), `LinkStats`,
+  device/ROM info, and the app's own PID logcat in an exportable `.txt` report from
+  *Settings → Diagnostics & logs* (preview, copy, share, clear; never records passwords,
+  tokens, or notification text). Keeps `SourceFile,LineNumberTable` in release builds for
+  readable traces.
+- **Safer PC live notifications (issue #6):** guards `PcLive` notification calls and
+  `LinkHub.onMessage` dispatch against crashes and isolates Android 16's `ProgressStyle` /
+  promoted-ongoing APIs into a `@RequiresApi(36)` helper.
+
+## 1.5.1
+
+- **Second-screen sound over UDP:** the PC's sound rides the same encrypted UDP socket as
+  the video, each datagram carrying the two packets before it, so a slow video frame no
+  longer holds it back and short losses cost nothing. The OpusHead stays on the WebSocket
+  with a capture number, so packets from an old capture are dropped.
+- **A sound switch that sticks:** it moves at once on the phone; the PC confirms on the
+  first sound packet instead of when ffmpeg starts, waits rather than refusing a second
+  tap, applies a tap made while the session starts, and gives up after 5 s without sound.
+  ffmpeg's errors go to the shell's log.
+- **Less sound delay:** no input probing before the capture, a tighter skip margin and a
+  faster return to the short buffer after underruns.
+- **Webcam fixes from issue #5:** the PC reopens the virtual camera's writer when it ends
+  (an app opening the device) instead of ending the session, logs the writer's and the
+  decoder's errors, shows a readable message instead of *device*, and the Arch install
+  hint names the running kernel's headers.
+- **Updates download in the app from both buttons:** the home card's Download no longer
+  opens the browser; both fetch the release APK and check its SHA-256. A notice of its own
+  (*Update downloads* channel) shows the progress, as a Live Update on Android 16, then
+  *Tap to install* or the error. The APK is named by version and reused if the installer
+  was closed, and deleted after the update installs (`MY_PACKAGE_REPLACED`), when it is
+  dismissed, or when a newer release replaces it.
+
 ## 1.5.0
 
 - **Faster file transfers:** a *Safe / Faster* choice in Settings and on the Send to PC

@@ -119,7 +119,7 @@ object ReleaseParser {
             if (!isApk) continue
             val size = a.optLong("size", 0L).coerceAtLeast(0L)
             val candidate = ApkAsset(url, name, size, parseSha256(a.optString("digest")))
-            if (name.contains("ii-tools", ignoreCase = true)) return candidate
+            if (name.contains("stelnet-tools", ignoreCase = true)) return candidate
             if (fallback == null) fallback = candidate
         }
         return fallback

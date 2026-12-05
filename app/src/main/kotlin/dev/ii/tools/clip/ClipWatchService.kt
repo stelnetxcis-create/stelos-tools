@@ -120,11 +120,13 @@ class ClipWatchService : AccessibilityService() {
          * Android keeps accessibility off-limits for apps installed outside an app store
          * until "Allow restricted settings" is chosen in App info. True while that holds.
          */
-        fun restricted(ctx: Context): Boolean = runCatching {
-            val ops = ctx.getSystemService(android.app.AppOpsManager::class.java)
-            ops.unsafeCheckOpNoThrow("android:access_restricted_settings", android.os.Process.myUid(), ctx.packageName) !=
-                android.app.AppOpsManager.MODE_ALLOWED
-        }.getOrDefault(false)
+        fun restricted(ctx: Context): Boolean =
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) false
+            else runCatching {
+                val ops = ctx.getSystemService(android.app.AppOpsManager::class.java)
+                ops.unsafeCheckOpNoThrow("android:access_restricted_settings", android.os.Process.myUid(), ctx.packageName) !=
+                    android.app.AppOpsManager.MODE_ALLOWED
+            }.getOrDefault(false)
 
         private fun component(ctx: Context) = android.content.ComponentName(ctx, ClipWatchService::class.java).flattenToString()
 

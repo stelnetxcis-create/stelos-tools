@@ -31,6 +31,10 @@
     <string name="link_title">Conectar ao PC</string>
     <string name="pair_title">Parear com o PC</string>
     <string name="pair_scan">Escanear QR code</string>
+    <string name="pair_paste">Colar link de pareamento</string>
+    <string name="pair_paste_placeholder">iilink://pair?…</string>
+    <string name="pair_connect">Conectar</string>
+    <string name="pair_scanner_unavailable">O leitor de QR do Google não está disponível neste aparelho. Cole o link de pareamento abaixo ou escaneie com outro app de QR.</string>
     <string name="pair_working">Pareando…</string>
     <string name="pair_invalid">Esse não é um código de pareamento do Stelnet Tools.</string>
     <string name="problem_unreachable">Não foi possível alcançar o PC. Ele está ligado e na mesma rede?</string>
@@ -229,6 +233,30 @@
     <string name="cal_calendars">Agendas</string>
     <string name="cal_calendars_hint">Uma agenda desligada aqui nunca sai do celular. Quais aparecem no PC você escolhe no shell.</string>
     <string name="cal_read_only">somente leitura</string>
+    <string name="vitals_title">Vitals</string>
+    <string name="vitals_hint">Seus dados de saúde (passos, frequência cardíaca, sono, treinos, medidas do corpo e tudo o mais que o relógio e os apps registram) para o Stelnet Vitals no PC. Eles são só lidos, nunca alterados, e vão apenas para os PCs pareados pela conexão criptografada do link; nada é enviado para outro lugar.</string>
+    <string name="vitals_waiting_hint">Nenhum PC pediu ainda. No PC, ative Vitals em Configurações → Stelnet Tools.</string>
+    <string name="vitals_sources">Fontes</string>
+    <string name="vitals_hc">Health Connect</string>
+    <string name="vitals_hc_granted">Todos os tipos, o histórico completo e em segundo plano enquanto conectado</string>
+    <string name="vitals_hc_partial">Alguns tipos, o histórico ou a leitura em segundo plano não estão permitidos</string>
+    <string name="vitals_hc_denied">Ler todos os tipos, o histórico completo e em segundo plano enquanto conectado</string>
+    <string name="vitals_hc_unavailable">O Health Connect não está disponível neste celular</string>
+    <string name="vitals_samsung">Samsung Health</string>
+    <string name="vitals_samsung_on">Leitura direta: mais histórico e frequência cardíaca minutos depois de medida</string>
+    <string name="vitals_samsung_not_built">Não incluído nesta versão; o Health Connect lê todos os tipos</string>
+    <string name="vitals_samsung_not_installed">O Samsung Health não está instalado</string>
+    <string name="vitals_samsung_dev_mode">Ative o modo de desenvolvedor para leitura de dados no Samsung Health; enquanto isso, usa o Health Connect</string>
+    <string name="vitals_samsung_permission">Ler seus dados do Samsung Health diretamente</string>
+    <string name="vitals_samsung_error">O Samsung Health não respondeu; enquanto isso, usa o Health Connect</string>
+    <string name="vitals_share">Compartilhar com o PC</string>
+    <string name="vitals_routes">Enviar rotas dos treinos</string>
+    <string name="vitals_routes_body">Por onde você andou, correu ou pedalou, desenhado na ficha do treino no PC. Desligado, as rotas nunca saem do celular</string>
+    <string name="vitals_status_off">Desligado</string>
+    <string name="vitals_status_perm">Precisa de uma fonte de saúde</string>
+    <string name="vitals_status_waiting">Aguardando o PC</string>
+    <string name="vitals_status_asked">Compartilhado com %1$s</string>
+    <string name="vitals_status_sent">Compartilhado com %1$s · %2$s</string>
     <string name="data_share">Compartilhar com o PC</string>
     <string name="perm_contacts">Contatos</string>
     <string name="perm_contacts_body">Para mostrar seus contatos e as fotos deles no PC.</string>
@@ -454,6 +482,26 @@
     <string name="home_workspace">Workspace %1$d</string>
     <string name="home_lock">Bloquear</string>
     <string name="home_locked">Bloqueado</string>
+    <string name="home_unlock_title">Desbloquear shell</string>
+    <string name="home_unlock_placeholder">Senha do shell</string>
+    <string name="home_unlock_action">Desbloquear</string>
+    <string name="home_unlock_checking">Desbloqueando…</string>
+    <string name="home_unlock_show_password">Mostrar senha</string>
+    <string name="home_unlock_hide_password">Ocultar senha</string>
+    <string name="home_unlock_err_wrong">Senha incorreta</string>
+    <string name="home_unlock_err_busy">Desbloqueio já em andamento</string>
+    <string name="home_unlock_err_disabled">Controle remoto desligado nas configurações do Stelnet Tools</string>
+    <string name="home_unlock_err_unavailable">Desbloqueio remoto indisponível nesta tela de bloqueio</string>
+    <string name="home_unlock_err_failed">Não foi possível desbloquear o PC</string>
+    <string name="home_unlock_unsupported">Atualize o shell ii no PC para desbloquear por aqui</string>
+    <string name="home_unlock_bio_action">Desbloquear com biometria</string>
+    <string name="home_unlock_bio_save">Salvar para desbloqueio biométrico</string>
+    <string name="home_unlock_bio_save_title">Salvar senha do shell</string>
+    <string name="home_unlock_bio_save_body">Autentique para desbloquear este PC com biometria</string>
+    <string name="home_unlock_bio_prompt_body">Confirme sua identidade para desbloquear o PC</string>
+    <string name="home_unlock_bio_forget">Remover biometria salva</string>
+    <string name="home_unlock_err_bio_invalidated">A biometria salva foi limpa — digite a senha novamente</string>
+    <string name="home_unlock_err_bio_failed">Falha na autenticação biométrica</string>
     <string name="home_pc_volume">Volume do PC</string>
     <string name="home_live">Ao vivo · %1$s</string>
     <string name="home_paused">Pausado</string>
@@ -863,6 +911,12 @@
     <string name="update_channel_desc">Aviso silencioso quando uma nova versão do Stelnet Tools sai no GitHub.</string>
     <string name="update_notif_title">Stelnet Tools %1$s disponível</string>
     <string name="update_notif_body">Toque para ver as novidades e baixar a atualização.</string>
+    <string name="update_dl_channel">Downloads de atualização</string>
+    <string name="update_dl_channel_desc">Progresso do download de uma atualização do Stelnet Tools e quando ela está pronta para instalar.</string>
+    <string name="update_dl_title">Baixando o Stelnet Tools %1$s</string>
+    <string name="update_dl_ready_title">O Stelnet Tools %1$s está pronto</string>
+    <string name="update_dl_ready_body">Toque para instalar a atualização.</string>
+    <string name="update_dl_failed_title">Não deu para baixar o Stelnet Tools %1$s</string>
     <string name="home_card_live">Atividade ao vivo</string>
     <string name="home_edit_title">Editar tela inicial</string>
     <string name="home_edit_action">Editar</string>
@@ -989,6 +1043,9 @@
     <string name="perm_widget_calendar_body">Pontos de evento e o próximo evento nos widgets de data</string>
     <string name="perm_widget_location">Localização para o clima</string>
     <string name="perm_widget_location_body">Os widgets de clima usam a localização aproximada do celular em vez da rede</string>
+    <string name="widget_temp_fahrenheit">Usar Fahrenheit</string>
+    <string name="widget_temp_unit_f">Os widgets de clima mostram Fahrenheit (°F)</string>
+    <string name="widget_temp_unit_c">Os widgets de clima mostram Celsius (°C)</string>
     <string name="settings_widgets">Widgets da tela inicial</string>
 
     <!-- Focus & timers -->
@@ -1078,4 +1135,21 @@
     <string name="home_card_voice_desc">Controles de chamada do Discord, mic do PC e sensores</string>
     <string name="voice_card_idle">Sem chamada ativa</string>
     <string name="voice_card_tap">Toque para abrir</string>
+    <!-- Diagnostics & logs -->
+    <string name="diag_title">Diagnóstico e logs</string>
+    <string name="diag_send_log">Enviar log de diagnóstico</string>
+    <string name="diag_no_crashes_summary">Nenhum crash registrado · dados do aparelho, link e eventos recentes</string>
+    <plurals name="diag_crashes_summary">
+        <item quantity="one">%1$d crash registrado · %2$d KB</item>
+        <item quantity="other">%1$d crashes registrados · %2$d KB</item>
+    </plurals>
+    <string name="diag_share_title">Enviar log de diagnóstico</string>
+    <string name="diag_share_short">Enviar</string>
+    <string name="diag_copy_short">Copiar</string>
+    <string name="diag_copied">Log copiado para a área de transferência</string>
+    <string name="diag_share_failed">Não foi possível exportar o log</string>
+    <string name="diag_clear">Limpar logs</string>
+    <string name="diag_clear_body">Apagar crashes salvos e eventos recentes</string>
+    <string name="diag_cleared">Logs apagados</string>
+    <string name="diag_sheet_body">Inclui dados do aparelho, crashes e eventos recentes. Nunca inclui senhas, tokens ou textos de notificações.</string>
 </resources>

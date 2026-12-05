@@ -101,11 +101,25 @@ object VolumeKeys {
         }
     }
 
-    private val modeListener = AudioManager.OnModeChangedListener { mode ->
-        val normal = mode == AudioManager.MODE_NORMAL
-        if (normal == audioModeNormal) return@OnModeChangedListener
-        audioModeNormal = normal
-        onBusyStateChanged()
+    private var modeListener: Any? = null
+
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.S)
+    private fun registerModeListener(am: AudioManager) {
+        val listener = AudioManager.OnModeChangedListener { mode ->
+            val normal = mode == AudioManager.MODE_NORMAL
+            if (normal == audioModeNormal) return@OnModeChangedListener
+            audioModeNormal = normal
+            onBusyStateChanged()
+        }
+        modeListener = listener
+        am.addOnModeChangedListener(app.mainExecutor, listener)
+    }
+
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.S)
+    private fun unregisterModeListener(am: AudioManager) {
+        val listener = modeListener as? AudioManager.OnModeChangedListener ?: return
+        modeListener = null
+        runCatching { am.removeOnModeChangedListener(listener) }
     }
 
     fun init(ctx: Context) {
@@ -170,7 +184,9 @@ object VolumeKeys {
             hasLocalAudio = am.isMusicActive
             audioModeNormal = am.mode == AudioManager.MODE_NORMAL
             am.registerAudioPlaybackCallback(playbackCallback, main)
-            am.addOnModeChangedListener(app.mainExecutor, modeListener)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                registerModeListener(am)
+            }
         }
 
         audioJob = scope.launch {
@@ -191,7 +207,9 @@ object VolumeKeys {
 
         audioManager?.let { am ->
             runCatching { am.unregisterAudioPlaybackCallback(playbackCallback) }
-            runCatching { am.removeOnModeChangedListener(modeListener) }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                unregisterModeListener(am)
+            }
         }
         audioManager = null
         hasLocalAudio = false
@@ -203,8 +221,14 @@ object VolumeKeys {
         PcMedia.detachVolumeProvider()
     }
 
-    private fun isLocalBusy(): Boolean =
-        !audioModeNormal || hasLocalAudio || PhoneMedia.isPlayingLocally()
+    private fun isLocalBusy(): Boolean {
+        val modeNormal = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            audioModeNormal
+        } else {
+            audioManager?.mode?.let { it == AudioManager.MODE_NORMAL } ?: true
+        }
+        return !modeNormal || hasLocalAudio || PhoneMedia.isPlayingLocally()
+    }
 
     private fun onBusyStateChanged() {
         if (!linkAudioReady) return

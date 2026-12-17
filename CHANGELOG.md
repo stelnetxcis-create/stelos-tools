@@ -1,5 +1,56 @@
 # Changelog
 
+## 1.7.1
+
+- **Fix Android relay Wake-on-LAN with Tailscale active (issue #10):** falls back to an
+  unbound UDP socket when `Network.bindSocket()` is rejected by an active VPN on the relay
+  phone, handles `failed` / `invalid` / `rate_limited` `wakeResult` replies while in
+  `REQUEST_SENT` (waiting for other pending relays), and logs relay wake failures in
+  *Diagnostics & logs*.
+
+## 1.7.0
+
+- **Wear OS companion app (`:wear`):** new Compose watch app and ProtoLayout Tile for
+  media controls with album art, Lock and biometric-approved *Request unlock*, rotary-crown
+  volume and mute, Wake-on-LAN, and PC switching via Wear Data Layer; every watch and PC
+  starts disabled by default in *Tools → Wear OS*. Built and published alongside the phone
+  APK (`stelnet-tools-wear-<version>.apk`).
+- **Dedicated Relays & Android relay server mode:** *Settings → Connection → Relays* keeps
+  Wake-on-LAN relays out of the PC switcher with per-PC associations, legacy relay migration
+  without re-pairing, and live wake status feedback (`wakeAck` / `wakeResult`). Optional
+  *Use this device as a relay* mode (*Tools → Relay*) turns an Android phone into a
+  restricted TLS + WebSocket WoL relay server with QR pairing, per-client PC authorization,
+  *Only while charging*, and LAN-bound UDP broadcasts.
+- **Offline dictation in Mirror and Extend:** tap the toolbar microphone to type into
+  the focused PC field over USB or Wi-Fi. Choose Android recognition
+  or download Whisper Small Q5 separately (190 MB). Both run on the phone. Includes
+  language search, automatic detection and progressive insertion into the PC field.
+- **Mirror gestures, Tablet mode prompt & floating window drag:** three-finger workspace
+  and launcher/dashboard swipes, two-finger local zoom, four-finger floating window drag,
+  temporary Tablet mode with mid-session restore, and temporary floating/centering of tiled
+  windows.
+- **Shared PC keyboard panel & open app switcher:** unified **Text** / **PC** keyboard in
+  Touchpad, Mirror, and Extend with one-shot/held modifiers, function and navigation keys,
+  up to four pinned shortcuts per PC, open app switcher, and physical evdev keycodes on the
+  PC helper.
+
+## 1.6.2
+
+- **Stelnet Link over USB:** with the phone on a USB cable and USB debugging allowed, the shell's
+  `IiLinkUsbService` runs `adb reverse` of the link's port and nudges the app (`UsbNudge`,
+  guarded by `DUMP`), which connects to `127.0.0.1` with the same TLS pinning. The cable's
+  state comes from the sticky `USB_STATE` broadcast; on a cable loopback is tried first,
+  pairing included (a QR code may carry no address), and never stored as the PC's address.
+  The PC mounts the phone's storage through `adb forward`. Status: *Connected over USB*.
+- **Stays connected while asleep:** the PC pings the phone every 60 s too, since a sleeping
+  phone's OkHttp ping timer stalls and the helper dropped sockets silent for 200 s.
+- **Instant reconnect when the PC is up:** `PcBeacon` listens for the helper's `iilink!`
+  announce (at its start and after a resume) and retries that PC at once, dropping a dead
+  socket left by a PC that lost power.
+- **Media crash fix:** `PhoneMedia` and `WidgetMedia` guard their binder reads, so a
+  `system_server` death (`DeadSystemRuntimeException`) in a session callback no longer
+  crashes the app.
+
 ## 1.6.1
 
 - **Fix Wi-Fi Mirror & Extend freezes:** resolves an `awaitingKey` deadlock with intra-refresh

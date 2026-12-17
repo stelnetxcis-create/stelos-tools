@@ -12,3 +12,5 @@ keystore.properties
 *.apk
 # The Samsung Health Data SDK (login-gated download, never committed).
 app/libs/*.aar
+
+.cxx/

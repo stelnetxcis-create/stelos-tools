@@ -39,7 +39,7 @@ routines, presets, a small touchpad, the slide clicker, the deck's first keys an
 
 **You need:** an Android 12+ phone (`minSdk 31`), and a PC running the
 [StelOS](https://github.com/stelnetxcis-create) shell with its *Settings → Stelnet Tools* page,
-on the same network as the phone (or both on Tailscale). Google Play services are only
+on the same network as the phone (or both on Tailscale, or a USB cable with USB debugging). Google Play services are only
 used by the QR scanner button; without them, scan the code with the camera app.
 
 1. **Download** `stelnet-tools-<version>.apk` from the [latest release](https://github.com/stelnetxcis-create/stelos-tools/releases/latest)
@@ -101,6 +101,10 @@ without the ones you refuse; that feature just stays off.
 What's planned next, in no particular order:
 
 - **Opus for the microphone.** An option for weak networks.
+- **Dedicated Relays section (planned).** Manage Wake-on-LAN relays under Settings →
+  Connection → Relays. Move an existing relay out of the PC switcher without pairing
+  again. Wake stays on the target PC. See the [implementation plan](docs/ii-relay.md) and
+  [draft setup guide](docs/ii-relay-guia.md) (in Portuguese).
 
 ## Integrations
 
@@ -129,6 +133,12 @@ The full contract is the shell's `scripts/iiLink/PROTOCOL.md`.
   Tailscale app's VPN on (its `CONNECT_VPN` broadcast) and retries, and *Tailscale away
   from home* (Settings, and the away home) does it by itself, turning it off again back
   home. The status says *Connected via Tailscale*. Wake-on-LAN cannot cross networks.
+- **USB cable (no network):** plug the phone into the PC with USB debugging on and allowed
+  for that PC. The shell (*Settings → Stelnet Tools → USB cable*, on by default) runs
+  `adb reverse` of the link's port and nudges the app (`UsbNudge`), which then connects to
+  `127.0.0.1` with the same TLS pinning. On a cable the app tries loopback first, pairing
+  included, so a PC and a phone with no network at all still link. The status says
+  *Connected over USB*. Unplugged, the link falls back to the LAN or Tailscale.
 - **Linking PCs:** with two PCs paired and connected, *Link A and B* in the PC list
   introduces them once (a one-time secret from one, handed by the phone to the other).
   From then on the two shells talk directly, phone or not, and what you copy on one
@@ -141,9 +151,11 @@ The full contract is the shell's `scripts/iiLink/PROTOCOL.md`.
 - **Lifetime:** the link stays open in the background (*Stay connected*, on by default),
   so the PC can reach the phone at any time; it needs the app let off battery
   optimisation (a guided step), or Doze cuts it. A silent `connectedDevice` foreground
-  service keeps the process from the low-memory killer while it is on. A ping a minute;
-  away from the PC it retries every few minutes on Wi-Fi, not at all on mobile data with
-  no tailnet (the next network change tries again), and at once when the network changes.
+  service keeps the process from the low-memory killer while it is on. A ping a minute
+  each way (the PC's wakes a sleeping phone, whose own timer stalls); away from the PC it
+  retries every few minutes on Wi-Fi, not at all on mobile data with no tailnet (the next
+  network change tries again), and at once when the network changes or the PC announces
+  it is up (`iilink!` on the link's UDP port, at the helper's start and after a resume).
   Turned off, the link is open only while the app is in front (plus 30 s) or for a burst
   of notifications. If the PC's address changed, the app finds it again with a UDP
   broadcast on the link's port.
@@ -318,6 +330,35 @@ The full contract is the shell's `scripts/iiLink/PROTOCOL.md`.
   playing on the PC (or goes to the phone alone, a switch in the PC's settings). The PC streams best with `ii-wf-recorder` (the shell's
   `scripts/wf-recorder-ii/build.sh install`): key frames and bitrate changes without
   restarting the encoder.
+  In **Mirror** direct-touch mode (with `screenTools`), three-finger horizontal swipes switch
+  workspaces on the mirrored display, three-finger swipe up opens the launcher, two-finger
+  pinch/drag zooms locally without stray clicks, and swiping the collapsed toolbar handle up
+  or sideways triggers the launcher or workspaces (hold and drag to move the handle). On the
+  first usable frame, Mirror can offer switching the shell temporarily to Tablet mode
+  (remembered per PC, configurable in *Second screen* and *Settings*, and restorable mid-session
+  without ending the stream).
+  For **offline dictation** in either mode, focus a text field on the PC, tap the microphone
+  beside the keyboard and speak when *Listening…* appears. Pause or tap the mic again to
+  finish. Words appear in the focused PC field as you speak. The phone holds the last
+  word until more speech or a final result arrives. Each update appends only new text.
+  Already inserted words stay in the field even if recognition changes or you cancel
+  with ×. Keep the same field focused. Tapping the remote screen or typing stops dictation.
+  Android partial results depend on the speech service. Whisper previews cover the last
+  eight seconds and may lag, particularly during language detection. Short phrases can
+  arrive only at the end. Audio stays on the phone.
+  The helper pastes each new fragment with Ctrl+V into the focused field. It temporarily
+  offers the transcript as sensitive clipboard data and restores common clipboard formats
+  if nothing newer was copied. Protected, unsupported or large (>16 MiB) clipboard data
+  can prevent insertion. The target app must support Ctrl+V.
+  Under *Settings → Second screen dictation* or on the Second screen setup page, choose
+  automatic detection, the system language or search for a language by name.
+  Android recognition requires Android 12+ and an offline language pack. Auto switching
+  depends on the recognizer and Android 14+. Whisper uses the model's own language list
+  and considers device languages when detection is uncertain.
+  Alternatively, tap *Download Whisper* (190 MB from Hugging Face), then select *Whisper Small*.
+  The phone verifies the multilingual Q5 model before offering it. Whisper records up to
+  one minute in memory, transcribes locally and releases the model after each utterance.
+  Removing the model switches back to Android.
 - **Webcam:** the phone's camera as the PC's webcam (`/dev/videoN` via `ii_link`) over
   Stelnet Link, with lens, zoom, exposure, focus, torch and stabilisation controls, 4:3 or 16:9
   (720p or 1080p). With the loopback device it also shows up as a PipeWire camera, so apps
@@ -337,6 +378,10 @@ The full contract is the shell's `scripts/iiLink/PROTOCOL.md`.
   for libinput: tap to click, two-finger scroll, three and four-finger gestures, your
   touchpad settings) and keyboard (any character, whatever the PC's layout). Touches carry
   their timing, so the PC replays them smoothly over a slow or jittery link such as Tailscale.
+  The shared keyboard panel (Touchpad, Mirror, and Extend) switches between **Text** (phone IME,
+  accents, dictation) and **PC** (dedicated layout with one-shot and held Ctrl/Alt/Shift/Super,
+  Esc, Tab, F1–F12, navigation, arrows, and up to four pinned shortcuts per PC), shrinking the
+  video/pad area above it so touch coordinates stay accurate.
 - **Phone files on the PC:** the PC's file manager opens the phone's storage (an SFTP
   server that runs only while the PC uses it, mounted with sshfs), as with KDE Connect.
   Needs *All files access*.
@@ -350,6 +395,15 @@ The full contract is the shell's `scripts/iiLink/PROTOCOL.md`.
   seek, plus a landscape full-screen **Media Mode** with cover-tinted backdrop,
   karaoke/synced lyrics, lyrics-only toggle, and per-100 ms sync nudge. The phone's own
   players are never echoed back.
+- **Wear OS (`:wear` module):** a Tile (ProtoLayout) and Compose watch screen for quick PC
+  controls from your wrist: PC name, connection state, previous/play-pause/next, Lock (or
+  *Request unlock* when locked), rotary-crown volume, mute and PC switching. Uses the Wear OS
+  Data Layer (`MessageClient`) through the paired phone (same `applicationId` and signing key;
+  Play Services remains optional for the rest of the phone app). Note that the Data Layer may
+  route via Google Cloud when outside Bluetooth range and does not prove physical proximity:
+  every watch and PC starts **disabled by default** in *Tools → Wear OS* (and *Settings*),
+  only strict enumerated actions are accepted, and *Request unlock* always requires biometric
+  approval on the phone within 30 seconds (no passwords are ever sent to the watch).
 - **Verification codes:** a code in a mirrored notification (SMS or app) is copied on the
   PC and shown in a popup with *Copy*; the PC reads it from the notification text, so the
   phone has nothing extra to allow. The copy is marked sensitive (no clipboard history) and
@@ -451,6 +505,9 @@ Optional keys: `sub`, `crit` (Live Updates short critical text), `indeterminate`
 ## Build
 
 Needs the Android SDK (`sdk.dir` in `local.properties` or `$ANDROID_HOME`) and a JDK 17+.
+The SDK Manager packages for local speech recognition are `ndk;28.2.13676358` and
+`cmake;3.31.6`. CMake fetches the SHA-256-pinned whisper.cpp source on first build.
+The speech model is downloaded separately on the phone.
 
     ./gradlew assembleDebug
     adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -487,6 +544,10 @@ it over adb.
 
 Stelnet Tools is free software under the **GNU General Public License v3.0 or later**
 (`GPL-3.0-or-later`); see [LICENSE](LICENSE).
+
+Offline dictation uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and
+the optional [Whisper Small Q5_1 weights](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small-q5_1.bin).
+Their MIT license notices are bundled under `assets/licenses/`.
 
 It reuses code from [KDE Connect Android](https://invent.kde.org/network/kdeconnect-android)
 (GPL-2.0-only OR GPL-3.0-only, taken under GPL-3.0) and

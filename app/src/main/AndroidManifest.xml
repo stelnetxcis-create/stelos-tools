@@ -101,6 +101,9 @@
     <!-- Only with "Send workout routes" on. -->
     <uses-permission android:name="android.permission.health.READ_EXERCISE_ROUTES" />
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <package android:name="com.google.android.apps.healthdata" />
     </queries>
 
@@ -313,6 +316,17 @@
         <activity
             android:name=".UpdateActivity"
             android:exported="false" />
+
+        <!-- The shell set `adb reverse` of the link's port over the USB cable: connect now.
+             DUMP: only the system and adb's shell may send it. -->
+        <receiver
+            android:name=".link.UsbNudge"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="dev.ii.tools.USB_LINK" />
+            </intent-filter>
+        </receiver>
 
         <!-- After an update: deletes the APK that carried it and its notice. -->
         <receiver
@@ -715,6 +729,33 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+
+        <activity
+            android:name=".WearActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".RelaysActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".RelayServerActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".wear.WearUnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service
+            android:name=".wear.WearListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/ii/wear/cmd" />
+            </intent-filter>
         </service>
 
         <service

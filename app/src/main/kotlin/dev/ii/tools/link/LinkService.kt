@@ -11,6 +11,8 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import dev.ii.tools.MainActivity
 import dev.ii.tools.R
+import dev.ii.tools.link.relay.RelayRunState
+import dev.ii.tools.link.relay.RelayServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +40,10 @@ class LinkService : Service() {
             LinkHub.setStaysConnected(false)
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_STOP_RELAY) {
+            RelayServer.setEnabled(this, false)
+            return START_NOT_STICKY
+        }
         try {
             val type = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
@@ -50,12 +56,15 @@ class LinkService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        PcBeacon.start()
         if (scope == null) {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main).also { s ->
                 s.launch {
-                    combine(LinkHub.status, LinkHub.machines) { st, _ -> st to onlineNames() }.distinctUntilChanged().collect { (st, _) ->
-                        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(st))
-                    }
+                    combine(LinkHub.status, LinkHub.machines, RelayServer.state) { st, _, rs -> Triple(st, onlineNames(), rs.runState) }
+                        .distinctUntilChanged()
+                        .collect { (st, _, _) ->
+                            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(st))
+                        }
                 }
             }
         }
@@ -73,20 +82,37 @@ class LinkService : Service() {
         )
         // Every PC that is connected, else the one the home controls.
         val online = onlineNames()
+        val relayState = RelayServer.state.value
+        val relayActive = relayState.enabled
         val pc = online.ifEmpty { null }?.joinToString(", ") ?: LinkHub.pc.value?.name?.ifEmpty { null } ?: "PC"
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, LinkService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.rounded_computer)
-            .setContentTitle(getString(if (online.isNotEmpty()) R.string.link_service_online else R.string.link_service_waiting, pc))
-            .setContentText(getString(R.string.link_service_hide))
+        val stopRelay = PendingIntent.getService(this, 2, Intent(this, LinkService::class.java).setAction(ACTION_STOP_RELAY), PendingIntent.FLAG_IMMUTABLE)
+
+        val title = when {
+            relayActive && !LinkHub.hasPairedPc() -> getString(
+                if (relayState.runState == RelayRunState.SERVING) R.string.relay_service_serving else R.string.relay_service_paused,
+            )
+            relayActive -> getString(if (online.isNotEmpty()) R.string.link_service_online else R.string.link_service_waiting, pc) +
+                " · " + getString(R.string.relay_title)
+            else -> getString(if (online.isNotEmpty()) R.string.link_service_online else R.string.link_service_waiting, pc)
+        }
+        val builder = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(if (relayActive && !LinkHub.hasPairedPc()) R.drawable.rounded_settings_input_antenna else R.drawable.rounded_computer)
+            .setContentTitle(title)
+            .setContentText(getString(if (relayActive && !LinkHub.hasPairedPc()) R.string.relay_service_body else R.string.link_service_hide))
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, getString(R.string.link_service_stop), stop).build())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
-            .build()
+        if (LinkHub.hasAnyPeer() && LinkHub.staysConnected()) {
+            builder.addAction(Notification.Action.Builder(null, getString(R.string.link_service_stop), stop).build())
+        }
+        if (relayActive) {
+            builder.addAction(Notification.Action.Builder(null, getString(R.string.relay_service_stop), stopRelay).build())
+        }
+        return builder.build()
     }
 
     private fun onlineNames(): List<String> =
@@ -101,6 +127,7 @@ class LinkService : Service() {
     }
 
     override fun onDestroy() {
+        PcBeacon.stop()
         scope?.cancel()
         scope = null
         super.onDestroy()
@@ -110,12 +137,13 @@ class LinkService : Service() {
         private const val CHANNEL = "link_service"
         private const val NOTIFICATION_ID = 4700
         private const val ACTION_STOP = "dev.ii.tools.link.STOP"
+        private const val ACTION_STOP_RELAY = "dev.ii.tools.link.STOP_RELAY"
 
-        /** Runs the service exactly while the user wants the link kept and a PC is paired. */
+        /** Runs the service while the user wants the link kept or the Android relay server is enabled. */
         fun sync(ctx: Context) {
             val app = ctx.applicationContext
             val intent = Intent(app, LinkService::class.java)
-            if (LinkHub.hasPairedPc() && LinkHub.staysConnected()) {
+            if ((LinkHub.hasAnyPeer() && LinkHub.staysConnected()) || RelayServer.isWanted()) {
                 runCatching { app.startForegroundService(intent) }
             } else {
                 app.stopService(intent)

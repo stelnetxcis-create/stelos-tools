@@ -21,7 +21,8 @@ data class PairingUri(
             val port = uri.getQueryParameter("p")?.toIntOrNull() ?: return null
             val fp = uri.getQueryParameter("fp")?.lowercase() ?: return null
             val secret = uri.getQueryParameter("s") ?: return null
-            if (hosts.isEmpty() || fp.length != 64 || port !in 1..65535) return null
+            // No address is fine: a PC with no network still pairs over a USB cable.
+            if (fp.length != 64 || port !in 1..65535) return null
             return PairingUri(hosts, port, fp, secret, uri.getQueryParameter("n").orEmpty())
         }
 
@@ -29,7 +30,10 @@ data class PairingUri(
     }
 }
 
-/** A PC this phone is paired with. */
+/** Whether a paired peer is a controllable PC or a dedicated Wake-on-LAN relay. */
+enum class PeerRole { PC, RELAY }
+
+/** A paired peer (controllable PC or dedicated WoL relay). */
 data class PairedPc(
     val id: String,
     val token: String,
@@ -40,7 +44,22 @@ data class PairedPc(
     val name: String,
     /** Its Tailscale addresses, tried away from its LAN (the shell's `hello.routes`). */
     val tailnet: List<String> = emptyList(),
-)
+    /** Dedicated relays stay out of the PC switcher and only receive wake requests. */
+    val role: PeerRole = PeerRole.PC,
+    /** When [role] is [PeerRole.RELAY], true means every paired PC may be woken through it. */
+    val relayAllPcs: Boolean = true,
+    /** When [relayAllPcs] is false, fingerprints of PCs allowed to use this relay. Empty disables it. */
+    val relayTargets: Set<String> = emptySet(),
+    /** Last known activity (epoch ms), shown on the Relays screen. */
+    val lastSeenAt: Long = 0L,
+) {
+    val isRelay: Boolean get() = role == PeerRole.RELAY
+    val isPc: Boolean get() = role == PeerRole.PC
+
+    /** Whether this relay is configured to wake the PC with [pcFingerprint]. */
+    fun allowsWakeFor(pcFingerprint: String): Boolean =
+        isRelay && (relayAllPcs || pcFingerprint in relayTargets)
+}
 
 /**
  * The paired PCs and the one the home controls, in app-private storage (backups are off
@@ -62,6 +81,15 @@ object LinkPrefs {
                 val id = o.optString("id").ifEmpty { null } ?: continue
                 val token = o.optString("token").ifEmpty { null } ?: continue
                 val fp = o.optString("fp").ifEmpty { null } ?: continue
+                val role = if (o.optString("role") == "relay") PeerRole.RELAY else PeerRole.PC
+                val targetsArr = o.optJSONArray("relayTargets")
+                val relayTargets = buildSet {
+                    if (targetsArr != null) {
+                        for (j in 0 until targetsArr.length()) {
+                            targetsArr.optString(j).takeIf { it.isNotEmpty() }?.let(::add)
+                        }
+                    }
+                }
                 add(
                     PairedPc(
                         id = id,
@@ -73,6 +101,10 @@ object LinkPrefs {
                         // A QR code made with Tailscale up carried the tailnet address among the hosts.
                         tailnet = (o.optString("tailnet").split(',') + o.optString("hosts").split(','))
                             .filter { Tailnet.isTailnet(it) }.distinct(),
+                        role = role,
+                        relayAllPcs = o.optBoolean("relayAllPcs", true),
+                        relayTargets = relayTargets,
+                        lastSeenAt = o.optLong("lastSeenAt", 0L),
                     ),
                 )
             }
@@ -90,7 +122,11 @@ object LinkPrefs {
                     .put("hosts", pc.hosts.joinToString(","))
                     .put("port", pc.port)
                     .put("name", pc.name)
-                    .put("tailnet", pc.tailnet.joinToString(",")),
+                    .put("tailnet", pc.tailnet.joinToString(","))
+                    .put("role", if (pc.isRelay) "relay" else "pc")
+                    .put("relayAllPcs", pc.relayAllPcs)
+                    .put("relayTargets", JSONArray(pc.relayTargets.toList()))
+                    .put("lastSeenAt", pc.lastSeenAt),
             )
         }
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(PCS, arr.toString()).apply()

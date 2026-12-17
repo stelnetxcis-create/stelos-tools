@@ -271,6 +271,43 @@ fun HomeScreen(
                 item(key = "bar") {
                     HomeBar(pc = currentPc, locked = locked, scanner = scanner, onOpen = onOpen)
                 }
+                item(key = "relayHostBanner") {
+                    val relayServer by dev.ii.tools.link.relay.RelayServer.state.collectAsStateWithLifecycle()
+                    if (relayServer.enabled && !locked) {
+                        val cs = MaterialTheme.colorScheme
+                        val serving = relayServer.runState == dev.ii.tools.link.relay.RelayRunState.SERVING
+                        val (bg, fg) = if (serving) cs.primaryContainer to cs.onPrimaryContainer else cs.secondaryContainer to cs.onSecondaryContainer
+                        ExpressiveCard(bg, fg, radius = 28.dp, onClick = { onOpen(Dest.RELAY_SERVER) }) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(painterResource(R.drawable.rounded_settings_input_antenna), null, modifier = Modifier.size(26.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(stringResource(R.string.relay_service_serving), style = Expressive.title(16.sp))
+                                    Text(
+                                        stringResource(
+                                            when (relayServer.runState) {
+                                                dev.ii.tools.link.relay.RelayRunState.SERVING -> R.string.relay_host_serving_short
+                                                dev.ii.tools.link.relay.RelayRunState.PAUSED_NO_LAN -> R.string.relay_host_paused_lan
+                                                dev.ii.tools.link.relay.RelayRunState.PAUSED_NOT_CHARGING -> R.string.relay_host_paused_charging
+                                                dev.ii.tools.link.relay.RelayRunState.READY_IDLE -> R.string.relay_host_ready_idle
+                                                dev.ii.tools.link.relay.RelayRunState.ERROR -> R.string.relay_host_error
+                                                dev.ii.tools.link.relay.RelayRunState.OFF -> R.string.relay_host_off_short
+                                            },
+                                        ),
+                                        style = Expressive.live(13.sp),
+                                    )
+                                }
+                                Switch(
+                                    checked = true,
+                                    onCheckedChange = { on -> if (!on) dev.ii.tools.link.relay.RelayServer.setEnabled(ctx, false) },
+                                )
+                            }
+                        }
+                    }
+                }
                 val latestUpdate = update.latest
                 if (update.visibleOnHome && latestUpdate != null && !locked) {
                     item(key = "update_${latestUpdate.tagName}") {
@@ -283,7 +320,24 @@ fun HomeScreen(
                     }
                 }
                 when {
-                    currentPc == null -> item(key = "pair") { PairContent(currentStatus, scanner, network) }
+                    currentPc == null -> {
+                        item(key = "pairRelays") {
+                            val relays by LinkHub.relays.collectAsStateWithLifecycle()
+                            if (relays.isNotEmpty()) {
+                                CardGroup {
+                                    ToolRow(
+                                        title = stringResource(R.string.relays_title),
+                                        summary = stringResource(R.string.relays_summary, relays.size, relays.count { it.status is LinkStatus.Online }),
+                                        icon = R.drawable.rounded_settings_input_antenna,
+                                        tint = if (relays.any { it.status is LinkStatus.Online }) Tint.PRIMARY else Tint.SECONDARY,
+                                        onClick = { onOpen(Dest.RELAYS) },
+                                        trailing = { Icon(painterResource(R.drawable.rounded_chevron_right), null) },
+                                    )
+                                }
+                            }
+                        }
+                        item(key = "pair") { PairContent(currentStatus, scanner, network) }
+                    }
                     currentStatus is LinkStatus.Online && currentShell != null && locked -> lockedDashboard(currentPc, currentShell, onOpen)
                     currentStatus is LinkStatus.Online && currentShell != null -> dashboard(layout.visible, currentPc, currentShell, clipHistory, voiceEnabled, onOpen)
                     else -> away(currentPc, currentStatus, onOpen)
@@ -1749,7 +1803,8 @@ private fun AwayHero(pc: PairedPc, status: LinkStatus) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var woke by remember { mutableStateOf<Boolean?>(null) }
+    val wakeStates by LinkHub.wakeStates.collectAsStateWithLifecycle()
+    val wake = wakeStates[pc.fingerprint]
     val connecting = status is LinkStatus.Connecting || status is LinkStatus.Idle || status is LinkStatus.Online
     ExpressiveCard(Layer.pane, cs.onSurface) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 32.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1761,10 +1816,8 @@ private fun AwayHero(pc: PairedPc, status: LinkStatus) {
             Caption(stringResource(R.string.home_paired_pc), color = cs.onSurfaceVariant)
             Text(pc.name, style = Expressive.xwide(40.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             Text(
-                when {
-                    woke == true -> stringResource(R.string.wake_sent)
-                    woke == false -> stringResource(R.string.wake_failed)
-                    status is LinkStatus.Offline -> problemText(status.problem, status.failure)
+                wakeStatusText(wake) ?: when (status) {
+                    is LinkStatus.Offline -> problemText(status.problem, status.failure)
                     else -> stringResource(R.string.status_connecting)
                 },
                 style = Expressive.live(16.sp),
@@ -1775,7 +1828,7 @@ private fun AwayHero(pc: PairedPc, status: LinkStatus) {
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (Wake.available(ctx)) {
-                    FilledPill(stringResource(R.string.wake_pc), onClick = { scope.launch { woke = LinkHub.wake() } }, icon = R.drawable.rounded_power_settings_new, height = 60.dp, modifier = Modifier.weight(1.4f))
+                    FilledPill(stringResource(R.string.wake_pc), onClick = { scope.launch { LinkHub.wake() } }, icon = R.drawable.rounded_power_settings_new, height = 60.dp, modifier = Modifier.weight(1.4f))
                 }
                 DashedPill(stringResource(R.string.retry), onClick = { LinkHub.retry() }, icon = R.drawable.rounded_refresh, height = 60.dp, modifier = Modifier.weight(1f))
             }

@@ -19,3 +19,6 @@
 
 # Keep file names and line numbers so in-app crash reports from release builds stay readable.
 -keepattributes SourceFile,LineNumberTable
+
+# JNI entry points are resolved by name.
+-keep class dev.ii.tools.screen.WhisperNative { *; }

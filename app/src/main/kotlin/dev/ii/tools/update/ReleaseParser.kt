@@ -22,6 +22,14 @@ data class ReleaseInfo(
 object ReleaseParser {
     private const val APK_MIME = "application/vnd.android.package-archive"
 
+    /** Only Android app tags (`vX.Y.Z` or `X.Y.Z`); skips `relay-vX.Y.Z` and other component tags. */
+    fun isAndroidReleaseTag(tag: String): Boolean {
+        val clean = tag.trim()
+        if (clean.isEmpty()) return false
+        val body = if (clean.startsWith("v") || clean.startsWith("V")) clean.substring(1) else clean
+        return body.firstOrNull()?.isDigit() == true && SemVer.parse(body) != null
+    }
+
     fun parseGitHubReleases(json: String, currentVersion: SemVer): List<ReleaseInfo> {
         val arr = JSONArray(json)
         val out = ArrayList<ReleaseInfo>()
@@ -29,6 +37,7 @@ object ReleaseParser {
             val obj = arr.optJSONObject(i) ?: continue
             if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
             val tag = obj.optString("tag_name").trim()
+            if (!isAndroidReleaseTag(tag)) continue
             val ver = SemVer.parse(tag) ?: continue
             if (ver <= currentVersion) continue
 

@@ -20,13 +20,18 @@ val samsungAar = file("libs").listFiles { f -> f.name.matches(Regex("samsung-hea
 android {
     namespace = "dev.ii.tools"
     compileSdk = 37
+    ndkVersion = libs.versions.ndk.get()
+    externalNativeBuild.cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+        version = libs.versions.cmake.get()
+    }
 
     defaultConfig {
         applicationId = "net.stelnet.tools"
         minSdk = 28 // Android 9+ (Material You dynamic colour on 12+)
         targetSdk = 37
-        versionCode = 10601 // major * 10000 + minor * 100 + patch
-        versionName = "1.6.1"
+        versionCode = (findProperty("iiVersionCode") as String?)?.toIntOrNull() ?: 10701 // major * 10000 + minor * 100 + patch
+        versionName = "1.7.1"
         buildConfigField("boolean", "SAMSUNG_HEALTH", (samsungAar != null).toString())
     }
 
@@ -89,6 +94,8 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.okhttp)
     implementation(libs.play.services.code.scanner)
+    implementation(libs.play.services.wearable)
+    implementation(libs.coroutines.play.services)
     implementation(libs.apache.sshd.core)
     implementation(libs.apache.sshd.sftp)
     implementation(libs.shizuku.api)
@@ -101,4 +108,5 @@ dependencies {
         implementation(libs.kotlin.parcelize.runtime)
     }
     debugImplementation(libs.compose.ui.tooling)
+    testImplementation(libs.junit)
 }

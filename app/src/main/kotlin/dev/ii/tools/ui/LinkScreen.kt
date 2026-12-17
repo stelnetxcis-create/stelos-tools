@@ -74,7 +74,11 @@ import dev.ii.tools.link.LinkFailure
 import dev.ii.tools.link.LinkProblem
 import dev.ii.tools.link.LinkStatus
 import dev.ii.tools.link.MirrorRadio
+import dev.ii.tools.link.PeerRole
+import dev.ii.tools.link.WakeAttempt
+import dev.ii.tools.link.WakeStatus
 import dev.ii.tools.link.WallSync
+import dev.ii.tools.link.relay.RelayServer
 import dev.ii.tools.routines.PhoneControl
 import dev.ii.tools.routines.ShortcutKit
 import dev.ii.tools.link.PairedPc
@@ -119,6 +123,7 @@ private data class SettingsState(
     val copyService: Boolean,
     val battery: Boolean,
     val overlay: Boolean,
+    val microphone: Boolean,
 )
 
 /**
@@ -160,6 +165,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
             copyService = ClipWatchService.isEnabled(ctx),
             battery = LinkHub.batteryUnrestricted(),
             overlay = Mic.canStartFromBackground(ctx),
+            microphone = Mic.hasPermission(ctx),
         )
     }
     var s by remember { mutableStateOf(read()) }
@@ -206,6 +212,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
         s = read()
         Gallery.onPermissionChanged(ctx)
     }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { s = read() }
     val askPost = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { s = read() }
     val askFiles = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { s = read() }
     // Optional, for the home screen widgets: they redraw with what was granted.
@@ -261,12 +268,15 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
     val listenerSettings = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
 
     var confirmForget by remember { mutableStateOf(false) }
+    var confirmMoveRelay by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
     val logSummary by AppLog.summary.collectAsStateWithLifecycle()
     val machines by LinkHub.machines.collectAsStateWithLifecycle()
+    val relays by LinkHub.relays.collectAsStateWithLifecycle()
+    val relayServer by RelayServer.state.collectAsStateWithLifecycle()
     val missing = listOf(
-        s.listener, s.post, s.phone, s.contacts, s.bluetooth, calendarOk, calWrite, s.photos, s.gallery, s.files, s.usageAccess, !s.restricted, s.copyService, s.battery, s.overlay, network.granted, cameraPerm.granted,
+        s.listener, s.post, s.phone, s.contacts, s.bluetooth, calendarOk, calWrite, s.photos, s.gallery, s.files, s.usageAccess, !s.restricted, s.copyService, s.battery, s.overlay, network.granted, cameraPerm.granted, s.microphone,
     ).count { !it }
 
     ToolScaffold(
@@ -278,7 +288,16 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
         if (current == null) {
             item { PairContent(status, scanner, network) }
         } else {
-            item { PcCard(current, status, onForget = { confirmForget = true }) }
+            val suggestRelay = machines.firstOrNull { it.pc.fingerprint == current.fingerprint }?.suggestRelay == true
+            item {
+                PcCard(
+                    pc = current,
+                    status = status,
+                    suggestRelay = suggestRelay,
+                    onMoveToRelays = { confirmMoveRelay = true },
+                    onForget = { confirmForget = true },
+                )
+            }
         }
         // Every paired PC, and pairing one more: the same sheet as the home's title.
         if (machines.isNotEmpty()) {
@@ -308,6 +327,32 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
                 }, R.drawable.rounded_speed, summary = stringResource(R.string.mirror_radio_body))
                 TransferModeRow()
                 TailnetAutoRow()
+                ToolRow(
+                    title = stringResource(R.string.relays_title),
+                    summary = if (relays.isEmpty()) stringResource(R.string.relays_none_summary)
+                    else stringResource(R.string.relays_summary, relays.size, relays.count { it.status is LinkStatus.Online }),
+                    icon = R.drawable.rounded_settings_input_antenna,
+                    tint = if (relays.any { it.status is LinkStatus.Online }) Tint.PRIMARY else Tint.SECONDARY,
+                    onClick = { onOpen(Dest.RELAYS) },
+                    trailing = { Icon(painterResource(R.drawable.rounded_chevron_right), null) },
+                )
+                SwitchRow(
+                    title = stringResource(R.string.relay_host_enable),
+                    checked = relayServer.enabled,
+                    onCheckedChange = { RelayServer.setEnabled(ctx, it) },
+                    icon = R.drawable.rounded_smartphone,
+                    summary = stringResource(R.string.relay_host_enable_body),
+                )
+                if (relayServer.enabled) {
+                    ToolRow(
+                        title = stringResource(R.string.relay_host_configure),
+                        summary = stringResource(R.string.relay_host_configure_body),
+                        icon = R.drawable.rounded_qr_code_scanner,
+                        tint = Tint.PRIMARY,
+                        onClick = { onOpen(Dest.RELAY_SERVER) },
+                        trailing = { Icon(painterResource(R.drawable.rounded_chevron_right), null) },
+                    )
+                }
                 PermissionRow(
                     stringResource(R.string.link_battery), stringResource(R.string.settings_battery_body), R.drawable.rounded_battery_full, s.battery,
                 ) {
@@ -345,6 +390,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
                 }
                 PermissionRow(stringResource(R.string.perm_usage), stringResource(R.string.perm_usage_body), R.drawable.rounded_schedule, s.usageAccess) {
                     ctx.startActivity(PhoneUsage.permissionIntent(ctx))
+                }
+                PermissionRow(stringResource(R.string.perm_mic), stringResource(R.string.perm_mic_body), R.drawable.rounded_mic, s.microphone) {
+                    askMic.launch(Manifest.permission.RECORD_AUDIO)
                 }
                 PermissionRow(
                     stringResource(R.string.perm_camera),
@@ -505,7 +553,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
         item { GroupHeader(stringResource(R.string.second_title)) }
         item {
             val sp = screenPrefs ?: ScreenPrefs()
+            val mirrorTabletPrefs by SecondScreen.mirrorTabletPrefs.collectAsStateWithLifecycle()
             val hasScreenWifi = shell?.caps?.contains("screenWifi") == true
+            val hasScreenTools = shell?.caps?.contains("screenTools") == true
+            val pcId = pc?.id
             CardGroup {
                 if (hasScreenWifi) {
                     ToolBlock {
@@ -521,10 +572,28 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
                     ScreenOrientationChoice(sp.orient) {
                         SecondScreen.setPrefs(ctx, sp.copy(orient = it))
                     }
+                    if (pcId != null && hasScreenTools) {
+                        ScreenMirrorTabletChoice(mirrorTabletPrefs[pcId] ?: "ask") {
+                            SecondScreen.setMirrorTabletPref(ctx, pcId, it)
+                        }
+                    }
                 }
             }
         }
 
+        item { GroupHeader(stringResource(R.string.dictation_title)) }
+        item { DictationSettings() }
+        item { GroupHeader(stringResource(R.string.wear_title)) }
+        item {
+            CardGroup {
+                ToolRow(
+                    title = stringResource(R.string.wear_title),
+                    summary = stringResource(R.string.wear_settings_summary),
+                    icon = R.drawable.rounded_watch,
+                    onClick = { onOpen(Dest.WEAR) },
+                )
+            }
+        }
         item { GroupHeader(stringResource(R.string.settings_more)) }
         item {
             val blockedCount = notifApps.count { it.blocked }
@@ -656,6 +725,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
     }
 
     if (confirmForget) ForgetSheet(onDismiss = { confirmForget = false })
+    if (confirmMoveRelay && pc != null) {
+        MoveCurrentToRelaySheet(
+            pc = pc!!,
+            onDismiss = { confirmMoveRelay = false },
+        )
+    }
     if (showLogs) DiagnosticLogSheet(summary = logSummary, onDismiss = { showLogs = false })
     if (switching) {
         PcSwitcherSheet(
@@ -671,11 +746,18 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Dest) -> Unit) {
 /** The paired PC: its state, its addresses, and the ways to reach it or let it go. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PcCard(pc: PairedPc, status: LinkStatus, onForget: () -> Unit) {
+private fun PcCard(
+    pc: PairedPc,
+    status: LinkStatus,
+    suggestRelay: Boolean,
+    onMoveToRelays: () -> Unit,
+    onForget: () -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var woke by remember { mutableStateOf<Boolean?>(null) }
+    val wakeStates by LinkHub.wakeStates.collectAsStateWithLifecycle()
+    val wake = wakeStates[pc.fingerprint]
     val online = status is LinkStatus.Online
     val (bg, fg) = if (online) cs.primaryContainer to cs.onPrimaryContainer else Layer.pane to cs.onSurface
     ExpressiveCard(bg, fg) {
@@ -689,11 +771,9 @@ private fun PcCard(pc: PairedPc, status: LinkStatus, onForget: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(pc.name.ifEmpty { stringResource(R.string.link_title) }, style = Expressive.xwide(28.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        when {
-                            woke == true -> stringResource(R.string.wake_sent)
-                            woke == false -> stringResource(R.string.wake_failed)
-                            status is LinkStatus.Online -> onlineLabel(status.host)
-                            status is LinkStatus.Offline -> problemText(status.problem, status.failure)
+                        wakeStatusText(wake) ?: when (status) {
+                            is LinkStatus.Online -> onlineLabel(status.host)
+                            is LinkStatus.Offline -> problemText(status.problem, status.failure)
                             else -> statusLabel(status)
                         },
                         style = Expressive.live(14.sp),
@@ -707,16 +787,68 @@ private fun PcCard(pc: PairedPc, status: LinkStatus, onForget: () -> Unit) {
             if (!online) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (Wake.available(ctx)) {
-                        FilledPill(stringResource(R.string.wake_pc), onClick = { scope.launch { woke = LinkHub.wake() } }, icon = R.drawable.rounded_power_settings_new, modifier = Modifier.weight(1.3f))
+                        FilledPill(stringResource(R.string.wake_pc), onClick = { scope.launch { LinkHub.wake() } }, icon = R.drawable.rounded_power_settings_new, modifier = Modifier.weight(1.3f))
                     }
                     DashedPill(stringResource(R.string.retry), onClick = { LinkHub.retry() }, icon = R.drawable.rounded_refresh, modifier = Modifier.weight(1f))
                 }
                 TailnetButton(Modifier.fillMaxWidth())
             }
+            if (suggestRelay) {
+                TonalPill(
+                    stringResource(R.string.relays_move_to_relays),
+                    onClick = onMoveToRelays,
+                    icon = R.drawable.rounded_settings_input_antenna,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                DashedPill(
+                    stringResource(R.string.relays_move_to_relays),
+                    onClick = onMoveToRelays,
+                    icon = R.drawable.rounded_swap_horiz,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             FilledPill(
                 stringResource(R.string.forget_pc), onClick = onForget, icon = R.drawable.rounded_link_off,
                 container = cs.errorContainer, content = cs.onErrorContainer, modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+@Composable
+internal fun wakeStatusText(wake: WakeAttempt?): String? = when (wake?.status) {
+    null -> null
+    WakeStatus.SENDING, WakeStatus.REQUEST_SENT -> stringResource(R.string.wake_request_sent)
+    WakeStatus.PACKET_SENT -> stringResource(R.string.wake_packet_sent)
+    WakeStatus.DENIED -> stringResource(R.string.wake_denied)
+    WakeStatus.OFFLINE -> stringResource(R.string.wake_still_offline)
+    WakeStatus.ONLINE -> stringResource(R.string.wake_pc_online)
+    WakeStatus.FAILED -> stringResource(R.string.wake_failed)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoveCurrentToRelaySheet(pc: PairedPc, onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = cs.surfaceContainerHigh) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            ShapeBox(MaterialShapes.Cookie7Sided, 64.dp, cs.secondaryContainer) {
+                Icon(painterResource(R.drawable.rounded_settings_input_antenna), null, tint = cs.onSecondaryContainer, modifier = Modifier.size(30.dp))
+            }
+            Text(stringResource(R.string.relays_move_confirm_title, pc.name.ifEmpty { "PC" }), style = Expressive.wide(24.sp))
+            Text(stringResource(R.string.relays_move_confirm_body), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
+            FilledPill(
+                stringResource(R.string.relays_move_to_relays),
+                onClick = {
+                    onDismiss()
+                    LinkHub.setPeerRole(pc.fingerprint, PeerRole.RELAY)
+                },
+                icon = R.drawable.rounded_settings_input_antenna,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DashedPill(stringResource(R.string.cancel), onClick = onDismiss, modifier = Modifier.fillMaxWidth())
         }
     }
 }

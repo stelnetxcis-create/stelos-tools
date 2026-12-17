@@ -43,6 +43,8 @@ data class ScreenPrefs(
      * true a steady delay after its capture, so Wi-Fi's jitter doesn't show as uneven motion.
      */
     val smooth: Boolean = false,
+    /** Whether the first-session Mirror gesture tip has been dismissed. */
+    val mirrorTipSeen: Boolean = false,
 )
 
 /** Live stream telemetry while a Wi-Fi second-screen session is active. */
@@ -69,6 +71,14 @@ data class PcMonitor(val name: String, val label: String, val width: Int, val he
 
 /** One workspace on the mirrored output. */
 data class ScreenWorkspace(val id: Int, val name: String, val active: Boolean, val windows: Int)
+
+/** One open window reported by the shell for quick switching in the keyboard toolbar. */
+data class ScreenWindow(val addr: String, val cls: String, val icon: String, val title: String, val active: Boolean, val ws: Int) {
+    fun shortLabel(): String {
+        val raw = cls.ifBlank { title }.substringAfterLast('.')
+        return raw.replaceFirstChar { it.uppercase() }.take(14)
+    }
+}
 
 /** Where the phone as a monitor is (PROTOCOL.md, "Second screen"). */
 sealed interface ScreenState {
@@ -116,11 +126,42 @@ object SecondScreen {
     private val _workspaces = MutableStateFlow<List<ScreenWorkspace>>(emptyList())
     val workspaces: StateFlow<List<ScreenWorkspace>> = _workspaces.asStateFlow()
 
+    private val _windows = MutableStateFlow<List<ScreenWindow>>(emptyList())
+    val windows: StateFlow<List<ScreenWindow>> = _windows.asStateFlow()
+
     private val _family = MutableStateFlow("ii")
     val family: StateFlow<String> = _family.asStateFlow()
 
+    /** True once the shell has reported its real panel family in this session. */
+    private val _familyKnown = MutableStateFlow(false)
+    val familyKnown: StateFlow<Boolean> = _familyKnown.asStateFlow()
+
+    /** Original family remembered by the shell while a temporary session override is active. */
+    private val _savedFamily = MutableStateFlow("")
+    val savedFamily: StateFlow<String> = _savedFamily.asStateFlow()
+
+    /** First confirmed family in this session (fallback for older shells without savedFamily). */
+    private val _initialFamily = MutableStateFlow<String?>(null)
+    val initialFamily: StateFlow<String?> = _initialFamily.asStateFlow()
+
+    /** True once the decoder has produced the first usable video frame in this session. */
+    private val _firstFrameReady = MutableStateFlow(false)
+    val firstFrameReady: StateFlow<Boolean> = _firstFrameReady.asStateFlow()
+
+    /** Per-PC mirror tablet choice ("ask", "tablet", "keep"), keyed by PairedPc.id. */
+    private val _mirrorTabletPrefs = MutableStateFlow<Map<String, String>>(emptyMap())
+    val mirrorTabletPrefs: StateFlow<Map<String, String>> = _mirrorTabletPrefs.asStateFlow()
+
     private val _audio = MutableStateFlow(false)
     val audio: StateFlow<Boolean> = _audio.asStateFlow()
+
+    /** Whether temporary floating windows on the mirrored output are active. */
+    private val _floatWindows = MutableStateFlow(false)
+    val floatWindows: StateFlow<Boolean> = _floatWindows.asStateFlow()
+
+    /** Increments when a 4-finger drag targets a tiled window (triggers a brief hint). */
+    private val _tiledDragHint = MutableStateFlow(0L)
+    val tiledDragHint: StateFlow<Long> = _tiledDragHint.asStateFlow()
 
     /** Asks the PC for its screens (answered with `monitors`). */
     fun requestMonitors() {
@@ -147,9 +188,63 @@ object SecondScreen {
         LinkHub.sendJson(JSONObject().put("t", "screen").put("a", "workspace").put("to", to))
     }
 
-    /** Switch the shell's panel family ("tablet" or "ii"). */
-    fun setFamily(to: String) {
-        LinkHub.sendJson(JSONObject().put("t", "screen").put("a", "family").put("to", to))
+    /** Switch the shell's panel family ("tablet", "ii", "waffle", or "restore"). */
+    fun setFamily(to: String, floatWindows: Boolean = false) {
+        val msg = JSONObject().put("t", "screen").put("a", "family").put("to", to)
+        if (floatWindows) msg.put("float", true)
+        LinkHub.sendJson(msg)
+    }
+
+    /** Toggle temporary floating & centered windows on the mirrored display. */
+    fun setFloatWindows(on: Boolean) {
+        LinkHub.sendJson(JSONObject().put("t", "screen").put("a", "floatWindows").put("on", on))
+    }
+
+    /** State-aware vertical 3-finger swipe ("up" or "down") for App Drawer & Dashboard. */
+    fun swipe(dir: String) {
+        LinkHub.sendJson(JSONObject().put("t", "screen").put("a", "swipe").put("dir", dir))
+    }
+
+    /** 4-finger floating-window drag ("start", "move", "end") with normalized delta. */
+    fun winDrag(phase: String, seq: Int, dx: Float = 0f, dy: Float = 0f) {
+        val msg = JSONObject().put("t", "screen").put("a", "winDrag").put("phase", phase).put("seq", seq)
+        if (phase == "move") {
+            msg.put("dx", dx.toDouble()).put("dy", dy.toDouble())
+        }
+        LinkHub.sendJson(msg)
+    }
+
+    /** Undo a temporary Tablet switch without ending the stream. */
+    fun restoreFamily() {
+        val target = when {
+            _savedFamily.value.isNotEmpty() -> "restore"
+            _initialFamily.value != null && _initialFamily.value != _family.value -> _initialFamily.value!!
+            else -> "ii"
+        }
+        setFamily(target)
+    }
+
+    private const val MIRROR_TABLET_PREFIX = "mirror_tablet_"
+
+    fun mirrorTabletPref(ctx: Context, pcId: String): String {
+        prefs(ctx)
+        return _mirrorTabletPrefs.value[pcId] ?: "ask"
+    }
+
+    fun setMirrorTabletPref(ctx: Context, pcId: String, choice: String) {
+        val clean = if (choice == "tablet" || choice == "keep") choice else "ask"
+        appCtx = ctx.applicationContext
+        _mirrorTabletPrefs.value = _mirrorTabletPrefs.value + (pcId to clean)
+        val ed = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (clean == "ask") ed.remove(MIRROR_TABLET_PREFIX + pcId) else ed.putString(MIRROR_TABLET_PREFIX + pcId, clean)
+        ed.apply()
+    }
+
+    /** Focus an open window on the PC by its Hyprland address. */
+    fun focusWindow(addr: String) {
+        if (addr.isNotEmpty()) {
+            LinkHub.sendJson(JSONObject().put("t", "screen").put("a", "focusWindow").put("addr", addr))
+        }
     }
 
     /** Open the launcher on the session's output. */
@@ -224,7 +319,15 @@ object SecondScreen {
                 barEdge = barEdge,
                 barAt = barAt,
                 smooth = p.getBoolean("smooth", false),
+                mirrorTipSeen = p.getBoolean("mirrorTipSeen", false),
             )
+            val tabletMap = HashMap<String, String>()
+            for ((k, v) in p.all) {
+                if (k.startsWith(MIRROR_TABLET_PREFIX) && v is String && (v == "tablet" || v == "keep")) {
+                    tabletMap[k.removePrefix(MIRROR_TABLET_PREFIX)] = v
+                }
+            }
+            _mirrorTabletPrefs.value = tabletMap
         }
         return _prefs.asStateFlow()
     }
@@ -239,7 +342,8 @@ object SecondScreen {
             .putString("side", v.side).putInt("bitrate", v.bitrate).putString("mirror", v.mirror)
             .putString("transport", v.transport).putBoolean("adaptive", v.adaptive)
             .putString("input", v.input).putString("orient", v.orient).putString("codec", v.codec)
-            .putString("barEdge", v.barEdge).putFloat("barAt", v.barAt).putBoolean("smooth", v.smooth).apply()
+            .putString("barEdge", v.barEdge).putFloat("barAt", v.barAt).putBoolean("smooth", v.smooth)
+            .putBoolean("mirrorTipSeen", v.mirrorTipSeen).apply()
     }
 
     /** Frame pacing ([ScreenPrefs.smooth]), read by the decoder on every frame. */
@@ -256,7 +360,12 @@ object SecondScreen {
     }
 
     internal fun attachSession(session: ScreenSession) {
+        _firstFrameReady.value = false
         activeSession = session
+    }
+
+    internal fun markFirstFrame() {
+        _firstFrameReady.value = true
     }
 
     internal fun detachSession(session: ScreenSession) {
@@ -289,6 +398,12 @@ object SecondScreen {
         val transport = forceTransport ?: if (hasWifi) p.transport else "usb"
         lastRequestedTransport = transport
         AppLog.i("SecondScreen", "start mode=$mode transport=$transport")
+        _firstFrameReady.value = false
+        _familyKnown.value = false
+        _savedFamily.value = ""
+        _initialFamily.value = null
+        _floatWindows.value = false
+        _tiledDragHint.value = 0L
         _state.value = ScreenState.Starting(mode)
         LinkHub.sendJson(
             JSONObject().put("t", "screen").put("a", "start").put("mode", mode)
@@ -308,7 +423,14 @@ object SecondScreen {
         _stats.value = null
         _audio.value = false
         _workspaces.value = emptyList()
+        _windows.value = emptyList()
         _family.value = "ii"
+        _familyKnown.value = false
+        _savedFamily.value = ""
+        _initialFamily.value = null
+        _firstFrameReady.value = false
+        _floatWindows.value = false
+        _tiledDragHint.value = 0L
         activeSession = null
         if (_state.value is ScreenState.Idle) return
         LinkHub.sendJson(JSONObject().put("t", "screen").put("a", "stop"))
@@ -342,7 +464,14 @@ object SecondScreen {
             _stats.value = null
             _audio.value = false
             _workspaces.value = emptyList()
+            _windows.value = emptyList()
             _family.value = "ii"
+            _familyKnown.value = false
+            _savedFamily.value = ""
+            _initialFamily.value = null
+            _firstFrameReady.value = false
+            _floatWindows.value = false
+            _tiledDragHint.value = 0L
             _state.value = ScreenState.Failed(it)
             return
         }
@@ -359,7 +488,35 @@ object SecondScreen {
                 ScreenWorkspace(o.optInt("id"), o.optString("name"), o.optBoolean("active"), o.optInt("windows"))
             }
         }
-        m.optString("family").ifEmpty { null }?.let { _family.value = it }
+        m.optJSONArray("windows")?.let { a ->
+            _windows.value = List(a.length()) { i ->
+                val o = a.getJSONObject(i)
+                ScreenWindow(
+                    addr = o.optString("addr"),
+                    cls = o.optString("cls"),
+                    icon = o.optString("icon"),
+                    title = o.optString("title"),
+                    active = o.optBoolean("active"),
+                    ws = o.optInt("ws"),
+                )
+            }.filter { it.addr.isNotEmpty() }
+        }
+        m.optString("family").ifEmpty { null }?.let { fam ->
+            _family.value = fam
+            if (!_familyKnown.value) {
+                _familyKnown.value = true
+                _initialFamily.value = fam
+            }
+        }
+        if (m.has("savedFamily")) {
+            _savedFamily.value = m.optString("savedFamily")
+        }
+        if (m.has("floatWindows")) {
+            _floatWindows.value = m.optBoolean("floatWindows", false)
+        }
+        if (m.optString("winDragErr") == "tiled") {
+            _tiledDragHint.value = System.currentTimeMillis()
+        }
         if (m.has("audio")) {
             _audio.value = m.optBoolean("audio", false)
             if (!_audio.value) (activeSession as? ScreenSocket)?.audioOff()
@@ -407,7 +564,14 @@ object SecondScreen {
                 _stats.value = null
                 _audio.value = false
                 _workspaces.value = emptyList()
+                _windows.value = emptyList()
                 _family.value = "ii"
+                _familyKnown.value = false
+                _savedFamily.value = ""
+                _initialFamily.value = null
+                _firstFrameReady.value = false
+                _floatWindows.value = false
+                _tiledDragHint.value = 0L
                 if (cur !is ScreenState.Failed) _state.value = ScreenState.Idle
             }
         }

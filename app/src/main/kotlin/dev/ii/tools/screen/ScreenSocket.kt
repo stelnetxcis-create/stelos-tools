@@ -89,7 +89,14 @@ class ScreenSocket(
     // Off the codec's callback thread: releasing a MediaCodec from its own callback can hang.
     private val metrics = StreamMetrics(::onMetrics)
     @Volatile private var lastSummary: StreamMetrics.Summary? = null
-    private val decoder = ScreenDecoder(width, height, surface, metrics, smooth = { SecondScreen.smooth }) {
+    private val decoder = ScreenDecoder(
+        width,
+        height,
+        surface,
+        metrics,
+        smooth = { SecondScreen.smooth },
+        onFirstFrame = { SecondScreen.markFirstFrame() },
+    ) {
         if (running) scope.launch {
             if (running) {
                 stop()

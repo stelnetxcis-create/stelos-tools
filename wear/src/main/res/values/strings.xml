@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Stelnet Tools</string>
+    <string name="tile_label">PC Controls</string>
+    <string name="status_phone_disconnected">Phone disconnected</string>
+    <string name="status_unauthorized">Authorize on phone</string>
+    <string name="status_pc_offline">PC offline</string>
+    <string name="status_locked">PC locked</string>
+    <string name="status_no_media">No media</string>
+    <string name="status_online">Connected</string>
+    <string name="action_lock">Lock PC</string>
+    <string name="action_request_unlock">Request unlock</string>
+    <string name="action_wake">Wake PC</string>
+    <string name="wake_lan">Wake-on-LAN</string>
+    <string name="wake_via_relay">Wake-on-LAN · ii-relay</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_unmute">Unmute</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="section_volume">Volume (crown)</string>
+    <string name="section_pcs">Switch PC</string>
+    <string name="ack_pending_approval">Approve on phone (30 s)</string>
+    <string name="ack_open_app">Open Stelnet Tools on phone</string>
+    <string name="ack_wake_sent">Wake packet sent</string>
+    <string name="ack_wake_relay_sent">Wake sent via ii-relay</string>
+    <string name="ack_wake_failed">Could not wake PC</string>
+    <string name="ack_offline">PC offline</string>
+    <string name="ack_unauthorized">Authorize watch on phone</string>
+    <string name="ack_failed">Action failed</string>
+</resources>

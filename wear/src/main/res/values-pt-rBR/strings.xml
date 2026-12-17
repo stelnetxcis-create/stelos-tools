@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Stelnet Tools</string>
+    <string name="tile_label">Controles do PC</string>
+    <string name="status_phone_disconnected">Celular desconectado</string>
+    <string name="status_unauthorized">Autorize no celular</string>
+    <string name="status_pc_offline">PC offline</string>
+    <string name="status_locked">PC bloqueado</string>
+    <string name="status_no_media">Sem mídia</string>
+    <string name="status_online">Conectado</string>
+    <string name="action_lock">Bloquear</string>
+    <string name="action_request_unlock">Pedir desbloqueio</string>
+    <string name="action_wake">Acordar PC</string>
+    <string name="wake_lan">Wake-on-LAN</string>
+    <string name="wake_via_relay">Wake-on-LAN · ii-relay</string>
+    <string name="action_mute">Mudo</string>
+    <string name="action_unmute">Com som</string>
+    <string name="action_refresh">Atualizar</string>
+    <string name="section_volume">Volume (coroa)</string>
+    <string name="section_pcs">Trocar de PC</string>
+    <string name="ack_pending_approval">Confirme no celular (30 s)</string>
+    <string name="ack_open_app">Abra o Stelnet Tools no celular</string>
+    <string name="ack_wake_sent">Sinal de Wake enviado</string>
+    <string name="ack_wake_relay_sent">Enviado via ii-relay</string>
+    <string name="ack_wake_failed">Não foi possível acordar</string>
+    <string name="ack_offline">PC offline</string>
+    <string name="ack_unauthorized">Autorize o relógio no celular</string>
+    <string name="ack_failed">Falha na ação</string>
+</resources>

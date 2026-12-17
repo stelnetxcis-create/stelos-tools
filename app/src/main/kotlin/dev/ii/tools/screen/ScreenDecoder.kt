@@ -33,6 +33,8 @@ class ScreenDecoder(
     private var mime: String = MediaFormat.MIMETYPE_VIDEO_AVC,
     /** Smooth frame pacing ([StreamMetrics.paceAt]) instead of each frame at once. */
     private val smooth: () -> Boolean = { false },
+    /** Called once when the first frame is decoded and released to [surface]. */
+    private val onFirstFrame: (() -> Unit)? = null,
     private val onError: () -> Unit,
 ) {
     companion object {
@@ -207,7 +209,9 @@ class ScreenDecoder(
                 }
 
                 override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+                    val first = !decodedAny
                     decodedAny = true
+                    if (first) onFirstFrame?.invoke()
                     // Decoded: the last exact time on this side (the QTI decoder's render callback
                     // reports the pts, not when the frame was shown).
                     val now = System.nanoTime()

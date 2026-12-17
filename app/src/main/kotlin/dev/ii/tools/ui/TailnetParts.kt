@@ -17,12 +17,14 @@ import dev.ii.tools.R
 import dev.ii.tools.link.LinkHub
 import dev.ii.tools.link.LinkStatus
 import dev.ii.tools.link.Tailnet
+import dev.ii.tools.link.UsbLink
 import kotlinx.coroutines.launch
 
 /** "Connected", or "Connected via Tailscale" / "Connected · <address>". */
 @Composable
 fun onlineLabel(host: String?, withHost: Boolean = true): String = when {
     Tailnet.isTailnet(host) -> stringResource(R.string.status_online_tailnet)
+    UsbLink.isUsb(host) -> stringResource(R.string.status_online_usb)
     withHost && host != null -> stringResource(R.string.status_online) + " · " + host
     else -> stringResource(R.string.status_online)
 }

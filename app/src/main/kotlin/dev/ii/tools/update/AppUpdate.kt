@@ -76,7 +76,7 @@ object AppUpdate {
     private const val KEY_DISMISSED_TAG = "dismissed_tag"
     private const val KEY_NOTIFIED_TAG = "notified_tag"
 
-    private const val RELEASES_URL = "https://api.github.com/repos/stelnetxcis-create/stelos-tools/releases?per_page=10"
+    private const val RELEASES_URL = "https://api.github.com/repos/stelnetxcis-create/stelos-tools/releases?per_page=30"
     private const val CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
     private const val AUTO_FAILURE_BACKOFF_MS = 15L * 60 * 1000
 

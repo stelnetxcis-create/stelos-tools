@@ -62,17 +62,17 @@ class PairScanner(
 )
 
 @Composable
-fun rememberPairScanner(): PairScanner {
+fun rememberPairScanner(asRelay: Boolean = false): PairScanner {
     val ctx = LocalContext.current
     var invalid by remember { mutableStateOf(false) }
     var unavailable by remember { mutableStateOf(false) }
-    val submit = remember {
+    val submit = remember(asRelay) {
         { raw: String ->
             val uri = PairingUri.parse(raw.trim())
             if (uri != null) {
                 invalid = false
                 unavailable = false
-                LinkHub.pair(uri)
+                LinkHub.pair(uri, asRelay = asRelay)
                 true
             } else {
                 invalid = true
@@ -80,7 +80,7 @@ fun rememberPairScanner(): PairScanner {
             }
         }
     }
-    val scan = remember {
+    val scan = remember(asRelay) {
         {
             invalid = false
             unavailable = false
@@ -89,7 +89,7 @@ fun rememberPairScanner(): PairScanner {
                 GmsBarcodeScanning.getClient(ctx, options).startScan()
                     .addOnSuccessListener { code ->
                         val uri = PairingUri.parse(code.rawValue)
-                        if (uri != null) LinkHub.pair(uri) else invalid = true
+                        if (uri != null) LinkHub.pair(uri, asRelay = asRelay) else invalid = true
                     }
                     .addOnFailureListener { e ->
                         AppLog.w("Pair", "GMS barcode scanner failed: ${e.message}")

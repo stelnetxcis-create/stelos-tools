@@ -1,6 +1,7 @@
 package dev.ii.tools.ui
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ii.tools.R
+import dev.ii.tools.input.PcKeySink
 import dev.ii.tools.link.LinkHub
 import dev.ii.tools.link.LinkStatus
 import dev.ii.tools.touchpad.Touchpad
@@ -83,15 +85,23 @@ fun TouchpadScreen(onBack: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val status by LinkHub.status.collectAsStateWithLifecycle()
     val shell by LinkHub.shell.collectAsStateWithLifecycle()
+    val pc by LinkHub.pc.collectAsStateWithLifecycle()
     val problem by Touchpad.problem.collectAsStateWithLifecycle()
     val online = status is LinkStatus.Online && shell != null
     val supported = shell?.caps?.contains("touchpad") == true
 
     var padSize by remember { mutableStateOf(IntSize.Zero) }
-    var typing by remember { mutableStateOf(false) }
-    val mods = remember { mutableStateListOf<String>() }
-    val focus = remember { FocusRequester() }
-    val ime = LocalSoftwareKeyboardController.current
+    var keyboardOpen by remember { mutableStateOf(false) }
+    val padSink = remember {
+        object : PcKeySink {
+            override fun sendText(text: String) = Touchpad.text(text)
+            override fun sendKey(key: String, mods: Collection<String>) = Touchpad.key(key, mods)
+        }
+    }
+
+    BackHandler(enabled = keyboardOpen) {
+        keyboardOpen = false
+    }
 
     DisposableEffect(Unit) {
         LinkHub.hold("pad")
@@ -108,30 +118,16 @@ fun TouchpadScreen(onBack: () -> Unit) {
     // many times, and each start rebuilds the PC's virtual touchpad. While typing the
     // pad keeps the size it started with.
     var padStarted by remember { mutableStateOf(false) }
-    LaunchedEffect(online, supported, if (typing) null else padSize) {
+    LaunchedEffect(online, supported, if (keyboardOpen) null else padSize) {
         if (!online || !supported) {
             padStarted = false
             return@LaunchedEffect
         }
-        if (padSize == IntSize.Zero || (typing && padStarted)) return@LaunchedEffect
+        if (padSize == IntSize.Zero || (keyboardOpen && padStarted)) return@LaunchedEffect
         if (padStarted) delay(300)
         val dm = ctx.resources.displayMetrics
         Touchpad.start(padSize.width / dm.xdpi * 25.4f, padSize.height / dm.ydpi * 25.4f)
         padStarted = true
-    }
-    LaunchedEffect(typing) {
-        if (typing) {
-            focus.requestFocus()
-            ime?.show()
-        } else {
-            ime?.hide()
-        }
-    }
-
-    fun sendKey(key: String) {
-        haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
-        Touchpad.key(key, mods.toList())
-        mods.clear()
     }
 
     Scaffold(
@@ -152,13 +148,13 @@ fun TouchpadScreen(onBack: () -> Unit) {
                     IconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                            typing = !typing
+                            keyboardOpen = !keyboardOpen
                         },
                         enabled = online && supported,
-                        colors = IconButtonDefaults.iconButtonColors(containerColor = if (typing) cs.primaryContainer else cs.surfaceContainer),
+                        colors = IconButtonDefaults.iconButtonColors(containerColor = if (keyboardOpen) cs.primaryContainer else cs.surfaceContainer),
                     ) {
                         Icon(
-                            painterResource(if (typing) R.drawable.rounded_keyboard_hide else R.drawable.rounded_keyboard),
+                            painterResource(if (keyboardOpen) R.drawable.rounded_keyboard_hide else R.drawable.rounded_keyboard),
                             stringResource(R.string.touchpad_keyboard),
                         )
                     }
@@ -167,69 +163,72 @@ fun TouchpadScreen(onBack: () -> Unit) {
             )
         },
     ) { inner ->
-        Column(
-            Modifier.padding(inner).fillMaxSize().navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (typing) {
-                KeysRow(mods = mods, onKey = ::sendKey, onMod = { m ->
-                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                    if (m in mods) mods.remove(m) else mods.add(m)
-                })
-                PcTyping(
-                    focus = focus,
-                    modsHeld = { mods.isNotEmpty() },
-                    text = Touchpad::text,
-                    key = { k -> Touchpad.key(k, mods.toList()); mods.clear() },
-                )
-            }
-
-            Box(
+        Column(Modifier.padding(inner).fillMaxSize()) {
+            Column(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(cs.surfaceContainer)
-                    .onSizeChanged { padSize = it }
-                    .pointerInput(online, supported) {
-                        if (!online || !supported) return@pointerInput
-                        awaitEachGesture {
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val changes = event.changes
-                                val w = size.width.toFloat().coerceAtLeast(1f)
-                                val h = size.height.toFloat().coerceAtLeast(1f)
-                                Touchpad.frame(
-                                    changes.filter { it.pressed }.map {
-                                        Triple(it.id.value, it.position.x / w, it.position.y / h)
-                                    },
-                                    changes.maxOfOrNull { it.uptimeMillis } ?: SystemClock.uptimeMillis(),
-                                )
-                                changes.forEach { it.consume() }
-                            } while (changes.any { it.pressed })
-                        }
-                    },
-                contentAlignment = Alignment.Center,
+                    .then(if (keyboardOpen) Modifier else Modifier.navigationBarsPadding())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = if (keyboardOpen) 8.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val hint = when {
-                    !online -> stringResource(R.string.touchpad_offline)
-                    !supported -> stringResource(R.string.touchpad_off)
-                    problem == "uinput" -> stringResource(R.string.touchpad_err_uinput)
-                    problem == "disabled" -> stringResource(R.string.touchpad_off)
-                    else -> stringResource(R.string.touchpad_hint)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(cs.surfaceContainer)
+                        .onSizeChanged { padSize = it }
+                        .pointerInput(online, supported) {
+                            if (!online || !supported) return@pointerInput
+                            awaitEachGesture {
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val changes = event.changes
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    Touchpad.frame(
+                                        changes.filter { it.pressed }.map {
+                                            Triple(it.id.value, it.position.x / w, it.position.y / h)
+                                        },
+                                        changes.maxOfOrNull { it.uptimeMillis } ?: SystemClock.uptimeMillis(),
+                                    )
+                                    changes.forEach { it.consume() }
+                                } while (changes.any { it.pressed })
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val hint = when {
+                        !online -> stringResource(R.string.touchpad_offline)
+                        !supported -> stringResource(R.string.touchpad_off)
+                        problem == "uinput" -> stringResource(R.string.touchpad_err_uinput)
+                        problem == "disabled" -> stringResource(R.string.touchpad_off)
+                        else -> stringResource(R.string.touchpad_hint)
+                    }
+                    Text(
+                        hint,
+                        color = if (problem == "uinput") cs.error else cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(32.dp),
+                    )
                 }
-                Text(
-                    hint,
-                    color = if (problem == "uinput") cs.error else cs.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(32.dp),
-                )
+
+                Row(Modifier.fillMaxWidth().height(if (keyboardOpen) 52.dp else 72.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PadButton(stringResource(R.string.touchpad_left), "left", online && supported, Modifier.weight(1f))
+                    PadButton(stringResource(R.string.touchpad_right), "right", online && supported, Modifier.weight(1f))
+                }
             }
 
-            Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PadButton(stringResource(R.string.touchpad_left), "left", online && supported, Modifier.weight(1f))
-                PadButton(stringResource(R.string.touchpad_right), "right", online && supported, Modifier.weight(1f))
+            if (keyboardOpen) {
+                PcKeyboardPanel(
+                    sink = padSink,
+                    pcId = pc?.id,
+                    clearKey = status,
+                    onClose = { keyboardOpen = false },
+                )
             }
         }
     }

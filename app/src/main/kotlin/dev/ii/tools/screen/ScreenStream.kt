@@ -98,7 +98,14 @@ class ScreenStream(
             socket = s
             out = s.getOutputStream().also { it.write("$token\n".toByteArray()); it.flush() }
             val metrics = StreamMetrics()
-            val dec = ScreenDecoder(width, height, surface, metrics, smooth = { SecondScreen.smooth }) {
+            val dec = ScreenDecoder(
+                width,
+                height,
+                surface,
+                metrics,
+                smooth = { SecondScreen.smooth },
+                onFirstFrame = { SecondScreen.markFirstFrame() },
+            ) {
                 running = false
                 runCatching { socket?.close() }
             }

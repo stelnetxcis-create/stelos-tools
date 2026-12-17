@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "stelos-tools"
-include(":app")
+include(":app", ":wear")

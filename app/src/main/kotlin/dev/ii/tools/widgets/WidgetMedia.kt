@@ -87,8 +87,10 @@ object WidgetMedia {
         override fun onSessionDestroyed() = changed()
     }
 
-    private val redraw = Runnable { app?.let { ShellWidget.refresh(it, *WIDGETS) }; schedule() }
-    private val tick = Runnable { app?.let(::tickNow); schedule() }
+    // Controller reads are binder calls that throw once system_server dies; these run on
+    // the main thread, where that would crash the app.
+    private val redraw = Runnable { runCatching { app?.let { ShellWidget.refresh(it, *WIDGETS) }; schedule() } }
+    private val tick = Runnable { runCatching { app?.let(::tickNow); schedule() } }
 
     fun component(ctx: Context) = ComponentName(ctx, LiveListener::class.java)
 
@@ -104,8 +106,8 @@ object WidgetMedia {
     fun snapshot(ctx: Context): Snapshot {
         val allowed = allowed(ctx)
         val c = if (allowed) controller(ctx) else null
-        val md = c?.metadata
-        val st = c?.playbackState
+        val md = runCatching { c?.metadata }.getOrNull()
+        val st = runCatching { c?.playbackState }.getOrNull()
         val playing = st?.state == PlaybackState.STATE_PLAYING
         val duration = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
         var pos = st?.position ?: 0L
@@ -117,7 +119,7 @@ object WidgetMedia {
         val name = c?.packageName?.let { pkg ->
             runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
         }.orEmpty()
-        val open = c?.sessionActivity ?: c?.packageName?.let { pkg ->
+        val open = runCatching { c?.sessionActivity }.getOrNull() ?: c?.packageName?.let { pkg ->
             ctx.packageManager.getLaunchIntentForPackage(pkg)?.let { ShellWidget.activity(ctx, it, 40) }
         }
         return Snapshot(
@@ -202,7 +204,7 @@ object WidgetMedia {
     private fun follow(list: List<MediaController>) {
         watched.forEach { runCatching { it.unregisterCallback(callback) } }
         watched.clear()
-        list.forEach { it.registerCallback(callback, main); watched += it }
+        list.forEach { runCatching { it.registerCallback(callback, main); watched += it } }
         changed()
     }
 

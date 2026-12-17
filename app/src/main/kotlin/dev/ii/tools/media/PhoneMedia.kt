@@ -42,7 +42,7 @@ object PhoneMedia {
     /** The track each app last sent, so the cover goes once per track. */
     private val lastTrack = mutableMapOf<String, String>()
 
-    private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener { list -> track(list.orEmpty()) }
+    private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener { list -> runCatching { track(list.orEmpty()) } }
 
     fun isEnabled(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, true)
 
@@ -99,7 +99,7 @@ object PhoneMedia {
     }
 
     fun isPlayingLocally(): Boolean = sessions.values.any {
-        val state = it.playbackState?.state
+        val state = runCatching { it.playbackState?.state }.getOrNull()
         state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
     }
 
@@ -116,7 +116,16 @@ object PhoneMedia {
         sessions.keys.toList().forEach(::send)
     }
 
+    /**
+     * Every read below is a binder call into system_server; on its death (a system crash,
+     * DeadSystemRuntimeException) they throw from a session callback on the main thread,
+     * which would take the app down with it.
+     */
     private fun send(pkg: String) {
+        runCatching { sendNow(pkg) }.onFailure { dev.ii.tools.diag.AppLog.w("PhoneMedia", "send $pkg failed: ${it.javaClass.simpleName}") }
+    }
+
+    private fun sendNow(pkg: String) {
         if (!LinkHub.isConnected() || !LinkHub.anyHas("media")) return
         val controller = sessions[pkg] ?: return
         val c = ctx ?: return
@@ -204,10 +213,10 @@ object PhoneMedia {
     /** A command for whatever is playing (or the last session): the PC's routines have no source to name. */
     fun control(cmd: String) {
         main.post {
-            val controller = sessions.values.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }
-                ?: sessions.values.firstOrNull() ?: return@post
-            val t = controller.transportControls
             runCatching {
+                val controller = sessions.values.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }
+                    ?: sessions.values.firstOrNull() ?: return@runCatching
+                val t = controller.transportControls
                 when (cmd) {
                     "play" -> t.play()
                     "pause" -> t.pause()
@@ -223,8 +232,8 @@ object PhoneMedia {
         if (!isEnabled(c)) return
         main.post {
             val controller = sessions[m.optString("source")] ?: return@post
-            val t = controller.transportControls
             runCatching {
+                val t = controller.transportControls
                 when (m.optString("a")) {
                     "play" -> t.play()
                     "pause" -> t.pause()

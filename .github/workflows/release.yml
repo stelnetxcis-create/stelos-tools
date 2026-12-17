@@ -39,8 +39,13 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           gradle=$(sed -nE 's/^\s*versionName\s*=\s*"([^"]+)".*/\1/p' app/build.gradle.kts)
+          wear_gradle=$(sed -nE 's/^\s*versionName\s*=\s*"([^"]+)".*/\1/p' wear/build.gradle.kts)
           if [[ "$version" != "$gradle" ]]; then
-            echo "::error::tag $GITHUB_REF_NAME but versionName is $gradle: tag the commit that bumps it"
+            echo "::error::tag $GITHUB_REF_NAME but app versionName is $gradle: tag the commit that bumps it"
+            exit 1
+          fi
+          if [[ "$version" != "$wear_gradle" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME but wear versionName is $wear_gradle: keep wear/build.gradle.kts in sync"
             exit 1
           fi
           if [[ ! -f ".github/releases/$version.md" ]]; then
@@ -79,7 +84,7 @@ jobs:
           mkdir -p app/libs
           echo "$SAMSUNG_HEALTH_AAR_BASE64" | base64 -d > app/libs/samsung-health-data-api-ci.aar
 
-      - name: Build the APK
+      - name: Build the APKs
         env:
           II_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
           II_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -87,27 +92,29 @@ jobs:
           II_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           yes | sdkmanager --licenses > /dev/null
-          ./gradlew :app:assembleRelease
+          ./gradlew :app:assembleRelease :wear:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "stelnet-tools-${{ steps.v.outputs.version }}.apk"
+          cp wear/build/outputs/apk/release/wear-release.apk "stelnet-tools-wear-${{ steps.v.outputs.version }}.apk"
 
-      - name: Check the signature
+      - name: Check the signatures
         run: |
-          apk="stelnet-tools-${{ steps.v.outputs.version }}.apk"
-          # The newest build tools whose apksigner runs here; its errors stay in the log.
-          got=""
-          for bt in $(ls -d "$ANDROID_HOME"/build-tools/* | sort -Vr); do
-            out=$("$bt/apksigner" verify --print-certs "$apk" 2>&1) || { echo "$bt: $out" | tail -n 3; continue; }
-            # Every signer's certificate, however this version labels the line ("Signer #1",
-            # "Signer (minSdkVersion=…)", "V2 Signer:"): all must be the release key.
-            got=$(echo "$out" | sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' | sort -u | paste -sd,)
-            echo "checked with $bt"
-            break
+          for apk in "stelnet-tools-${{ steps.v.outputs.version }}.apk" "stelnet-tools-wear-${{ steps.v.outputs.version }}.apk"; do
+            # The newest build tools whose apksigner runs here; its errors stay in the log.
+            got=""
+            for bt in $(ls -d "$ANDROID_HOME"/build-tools/* | sort -Vr); do
+              out=$("$bt/apksigner" verify --print-certs "$apk" 2>&1) || { echo "$bt ($apk): $out" | tail -n 3; continue; }
+              # Every signer's certificate, however this version labels the line ("Signer #1",
+              # "Signer (minSdkVersion=…)", "V2 Signer:"): all must be the release key.
+              got=$(echo "$out" | sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' | sort -u | paste -sd,)
+              echo "checked $apk with $bt"
+              break
+            done
+            if [[ "$got" != "$CERT_SHA256" ]]; then
+              echo "$out"
+              echo "::error::$apk is signed by '$got', not the release key ($CERT_SHA256)"
+              exit 1
+            fi
           done
-          if [[ "$got" != "$CERT_SHA256" ]]; then
-            echo "$out"
-            echo "::error::the APK is signed by '$got', not the release key ($CERT_SHA256)"
-            exit 1
-          fi
 
       - uses: actions/setup-python@v6
         with:
@@ -132,7 +139,7 @@ jobs:
             # The notes: everything below the first '---' (above it is the banner's).
             sed '1,/^---/d' ".github/releases/$V.md"
             echo
-            echo "**Install:** download \`stelnet-tools-$V.apk\` below and follow the [install steps](https://github.com/$repo#install). It updates earlier releases in place, and from 1.4.0 on the app offers new ones itself."
+            echo "**Install:** download \`stelnet-tools-$V.apk\` below and follow the [install steps](https://github.com/$repo#install). It updates earlier releases in place, and from 1.4.0 on the app offers new ones itself. For Wear OS, also sideload \`stelnet-tools-wear-$V.apk\` onto your watch (same signing key)."
             echo
             echo "Signing certificate SHA-256: \`$cert\`"
           } > notes.md
@@ -140,4 +147,4 @@ jobs:
             --verify-tag \
             --title "Stelnet Tools $V" \
             --notes-file notes.md \
-            "stelnet-tools-$V.apk" "stelnet-tools-$V-banner.png"
+            "stelnet-tools-$V.apk" "stelnet-tools-wear-$V.apk" "stelnet-tools-$V-banner.png"

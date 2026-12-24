@@ -50,6 +50,8 @@ data class PcPlayer(
     val canSeek: Boolean,
     val url: String = "",
     val track: String = "",
+    /** This player shares its queue ([PcQueue]). */
+    val queue: Boolean = false,
 ) {
     /** Where the track is at [now] (elapsed realtime). */
     fun positionAt(now: Long): Long {
@@ -238,6 +240,7 @@ object PcMedia {
             canSeek = m.optBoolean("canSeek"),
             url = m.optString("url"),
             track = track,
+            queue = m.optBoolean("queue"),
         )
         PcLyrics.onTrackChanged(track)
         val s = session ?: MediaSession(ctx, "ii tools PC").also {

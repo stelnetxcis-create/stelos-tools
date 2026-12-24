@@ -852,6 +852,7 @@ private fun MediaCard(onOpen: (Dest) -> Unit) {
     val p = player ?: return
     val cs = MaterialTheme.colorScheme
     var picking by remember { mutableStateOf(false) }
+    var queueOpen by remember { mutableStateOf(false) }
     val now = rememberClock(p.playing)
     val fraction = if (p.length > 0) (p.positionAt(now).toFloat() / p.length).coerceIn(0f, 1f) else 0f
     ExpressiveCard(cs.secondaryContainer, cs.onSecondaryContainer, Modifier.heightIn(min = 164.dp), radius = 28.dp) {
@@ -944,8 +945,10 @@ private fun MediaCard(onOpen: (Dest) -> Unit) {
                     Icon(painterResource(R.drawable.rounded_skip_next_fill1), stringResource(R.string.pcmedia_next), Modifier.size(22.dp))
                 }
             }
+            if (p.queue) QueueNextRow(cs.onSecondaryContainer, onOpen = { queueOpen = true })
         }
     }
+    if (queueOpen && p.queue) QueueSheet(p.playing, onDismiss = { queueOpen = false })
     val a = audio
     if (picking && a != null) DevicePickerSheet(a, startOnInput = false, onDismiss = { picking = false }, onOpenAudio = {
         picking = false

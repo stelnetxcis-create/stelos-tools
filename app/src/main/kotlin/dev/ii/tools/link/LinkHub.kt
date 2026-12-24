@@ -32,6 +32,7 @@ import dev.ii.tools.files.FileServer
 import dev.ii.tools.gallery.Gallery
 import dev.ii.tools.media.PcLyrics
 import dev.ii.tools.media.PcMedia
+import dev.ii.tools.media.PcQueue
 import dev.ii.tools.media.PhoneMedia
 import dev.ii.tools.pcactions.PcActions
 import dev.ii.tools.usage.PhoneUsage
@@ -453,6 +454,7 @@ object LinkHub {
         if (clipHistoryWanted) sub(link, "clipHistory", false)
         if (voiceWanted) sub(link, "voice", false)
         if (PcLyrics.isWatching) link.socket?.send(command(nextId.getAndIncrement(), "pcLyrics", JSONObject().put("a", "watch").put("on", false)))
+        if (PcQueue.isWatching) link.socket?.send(command(nextId.getAndIncrement(), "pcQueue", JSONObject().put("a", "watch").put("on", false)))
         link.perf.value = null
         link.focus.value = null
         link.display.value = null
@@ -562,6 +564,7 @@ object LinkHub {
         link?.pc?.value?.let { LinkPrefs.select(app, it.fingerprint) }
         PcMedia.clear()
         PcLyrics.onLinkLost()
+        PcQueue.onLinkLost()
         ClipHistory.onLinkLost()
         PcLive.update(app, link?.shown?.get("pcLive")?.optJSONArray("items") ?: org.json.JSONArray())
         link?.shown?.get("pcMedia")?.let { PcMedia.update(app, it) }
@@ -570,6 +573,7 @@ object LinkHub {
         if (link != null && link.shell.value != null) {
             resubscribe(link)
             PcLyrics.onShellHello()
+            PcQueue.onShellHello()
             dev.ii.tools.routines.ModeCatalog.request()
             AppIcons.onLinkChanged()
             Symbols.flush()
@@ -677,6 +681,9 @@ object LinkHub {
     /** The controlled PC can resolve and send desktop app icons right now. */
     fun supportsAppIcons(): Boolean = sel?.has("appIcons") == true
     fun supportsUsage(): Boolean = anyHas("usage")
+
+    /** The controlled PC can send its player's queue. */
+    fun supportsPcQueue(): Boolean = sel?.has("pcQueue") == true
     fun supportsClipHistory(): Boolean = sel?.has("clipHistory") == true
 
     /** What the phone tells about itself: every connected PC gets it. */
@@ -1506,6 +1513,7 @@ object LinkHub {
         if (link === sel) {
             PcMedia.clear()
             PcLyrics.onLinkLost()
+            PcQueue.onLinkLost()
             ClipHistory.onLinkLost()
             VoiceAvatars.releaseMemory()
         }
@@ -1672,6 +1680,7 @@ object LinkHub {
                 "screenshot" -> ShotSync.savePcShot(app, inc.file, inc.name)
                 "share" -> PcActions.saveDownload(app, inc.file, inc.name)
                 "pcMediaArt" -> PcMedia.artReceived(app, inc.file, inc.name)
+                "pcQueueArt" -> PcQueue.coverReceived(app, inc.file, inc.name)
                 "voiceAvatar" -> VoiceAvatars.received(app, inc.file, inc.name)
                 "look" -> Look.received(app, inc.file, inc.name)
                 "wallSync" -> WallSync.received(app, inc.file, inc.name)
@@ -1742,6 +1751,7 @@ object LinkHub {
                     // A panel open across a reconnect asks again.
                     resubscribe(link)
                     PcLyrics.onShellHello()
+                    PcQueue.onShellHello()
                 }
                 // The PC takes notifications: give it the whole list, and the live
                 // updates their link path.
@@ -1821,6 +1831,7 @@ object LinkHub {
                     else -> PcLive.update(app, m.optJSONArray("items"))
                 }
             }
+            "pcQueue" -> if (selected) PcQueue.update(m)
             "handoff" -> dev.ii.tools.media.Handoff.onPc(app, m)
             "modeActions" -> if (selected) dev.ii.tools.routines.ModeCatalog.onMessage(app, m)
             "files" -> FileServer.command(app, m)

@@ -362,6 +362,15 @@
     <string name="pcmedia_pause">Pause</string>
     <string name="pcmedia_previous">Previous</string>
     <string name="pcmedia_next">Next</string>
+    <string name="pcqueue_title">Queue</string>
+    <string name="pcqueue_next">Up next</string>
+    <string name="pcqueue_position">%1$d of %2$d</string>
+    <string name="pcqueue_open">Open the queue</string>
+    <string name="pcqueue_play">Play now</string>
+    <string name="pcqueue_end">End of the queue</string>
+    <string name="pcqueue_beyond">%1$d more on the PC</string>
+    <string name="pcqueue_empty">Nothing in the queue</string>
+    <string name="pcqueue_lyrics">Lyrics</string>
     <string name="handoff_action">Continue on phone</string>
     <string name="handoff_title">Continue on your phone</string>
     <string name="handoff_channel">Handoff from the PC</string>

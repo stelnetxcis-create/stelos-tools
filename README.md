@@ -395,6 +395,8 @@ The full contract is the shell's `scripts/iiLink/PROTOCOL.md`.
   seek, plus a landscape full-screen **Media Mode** with cover-tinted backdrop,
   karaoke/synced lyrics, lyrics-only toggle, and per-100 ms sync nudge. The phone's own
   players are never echoed back.
+- **PC queue:** while the StelOS music player is playing, the media card shows what comes next and opens the whole
+  queue, and Media Mode can show it in place of the lyrics. A tap plays that song on the PC.
 - **Wear OS (`:wear` module):** a Tile (ProtoLayout) and Compose watch screen for quick PC
   controls from your wrist: PC name, connection state, previous/play-pause/next, Lock (or
   *Request unlock* when locked), rotary-crown volume, mute and PC switching. Uses the Wear OS

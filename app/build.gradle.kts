@@ -30,8 +30,8 @@ android {
         applicationId = "net.stelnet.tools"
         minSdk = 28 // Android 9+ (Material You dynamic colour on 12+)
         targetSdk = 37
-        versionCode = (findProperty("iiVersionCode") as String?)?.toIntOrNull() ?: 10701 // major * 10000 + minor * 100 + patch
-        versionName = "1.7.1"
+        versionCode = (findProperty("iiVersionCode") as String?)?.toIntOrNull() ?: 10702 // major * 10000 + minor * 100 + patch
+        versionName = "1.7.2"
         buildConfigField("boolean", "SAMSUNG_HEALTH", (samsungAar != null).toString())
     }
 

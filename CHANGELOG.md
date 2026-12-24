@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.2
+
+- **PC music queue on the phone:** the home's media card shows the next song and opens the
+  whole queue, and Media Mode can show the queue in place of the lyrics. A tap plays that
+  song on the PC. Works with YouTube Music, local files and media servers; sent only while
+  it is on screen (`pcQueue`).
+- **Fix covers of phone players missing on the PC (#12):** a cover published after the
+  track's title (Spotify) is now sent, and sent again after a track that has none.
+
 ## 1.7.1
 
 - **Fix Android relay Wake-on-LAN with Tailscale active (issue #10):** falls back to an

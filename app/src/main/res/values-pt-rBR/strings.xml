@@ -361,6 +361,15 @@
     <string name="pcmedia_pause">Pausar</string>
     <string name="pcmedia_previous">Anterior</string>
     <string name="pcmedia_next">Próxima</string>
+    <string name="pcqueue_title">Fila</string>
+    <string name="pcqueue_next">A seguir</string>
+    <string name="pcqueue_position">%1$d de %2$d</string>
+    <string name="pcqueue_open">Abrir a fila</string>
+    <string name="pcqueue_play">Tocar agora</string>
+    <string name="pcqueue_end">Fim da fila</string>
+    <string name="pcqueue_beyond">Mais %1$d no PC</string>
+    <string name="pcqueue_empty">Nada na fila</string>
+    <string name="pcqueue_lyrics">Letra</string>
     <string name="handoff_action">Continuar no celular</string>
     <string name="handoff_title">Continue no celular</string>
     <string name="handoff_channel">Continuar do PC</string>

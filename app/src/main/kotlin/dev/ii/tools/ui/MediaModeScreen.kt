@@ -148,6 +148,7 @@ fun MediaModeScreen(onDone: () -> Unit) {
     val nudgeMs by PcLyrics.nudgeMs.collectAsState()
 
     var onlyLyrics by rememberSaveable { mutableStateOf(false) }
+    var queueOpen by rememberSaveable { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var scrubbing by remember { mutableStateOf(false) }
@@ -297,23 +298,43 @@ fun MediaModeScreen(onDone: () -> Unit) {
                                 .weight(0.34f)
                                 .fillMaxHeight(),
                         )
-                        LyricsPane(
-                            lyrics = lyrics,
-                            syncPosMs = syncPosMs,
-                            playing = currentPlayer.playing,
-                            canSeek = currentPlayer.canSeek,
-                            accent = accent,
-                            centered = false,
-                            onLineTap = { ms ->
-                                if (currentPlayer.canSeek) {
-                                    PcMedia.command("seek", ms)
-                                }
-                            },
+                        AnimatedContent(
+                            targetState = queueOpen && currentPlayer.queue,
+                            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(200)) },
+                            label = "media_mode_pane",
                             modifier = Modifier
                                 .weight(0.66f)
                                 .fillMaxHeight()
                                 .padding(top = topChromeReserve - 14.dp),
-                        )
+                        ) { showQueue ->
+                            if (showQueue) {
+                                QueueList(
+                                    playing = currentPlayer.playing,
+                                    colors = QueueColors(
+                                        row = Color.White.copy(alpha = 0.10f),
+                                        onRow = InkLight,
+                                        current = lerp(accent, Color.White, 0.72f),
+                                        onCurrent = Color(0xFF10131C),
+                                    ),
+                                    modifier = Modifier.clip(RoundedCornerShape(Radius.row)),
+                                )
+                            } else {
+                                LyricsPane(
+                                    lyrics = lyrics,
+                                    syncPosMs = syncPosMs,
+                                    playing = currentPlayer.playing,
+                                    canSeek = currentPlayer.canSeek,
+                                    accent = accent,
+                                    centered = false,
+                                    onLineTap = { ms ->
+                                        if (currentPlayer.canSeek) {
+                                            PcMedia.command("seek", ms)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -333,8 +354,11 @@ fun MediaModeScreen(onDone: () -> Unit) {
             TopOverlayBar(
                 showPlayerControls = player != null,
                 onlyLyrics = onlyLyrics,
+                hasQueue = player?.queue == true,
+                queueOpen = queueOpen,
                 nudgeMs = nudgeMs,
                 onBack = onDone,
+                onToggleQueue = { queueOpen = !queueOpen },
                 onToggleOnlyLyrics = {
                     onlyLyrics = !onlyLyrics
                     interactionTick++
@@ -422,8 +446,11 @@ private fun MediaBackdrop(art: Bitmap?, accent: Color) {
 private fun TopOverlayBar(
     showPlayerControls: Boolean,
     onlyLyrics: Boolean,
+    hasQueue: Boolean,
+    queueOpen: Boolean,
     nudgeMs: Long,
     onBack: () -> Unit,
+    onToggleQueue: () -> Unit,
     onToggleOnlyLyrics: () -> Unit,
     onNudgeStep: (Long) -> Unit,
     onNudgeReset: () -> Unit,
@@ -444,10 +471,17 @@ private fun TopOverlayBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                NudgeControlPill(
+                val showsQueue = hasQueue && queueOpen && !onlyLyrics
+                // The offset is the lyrics': it goes while the queue has their place.
+                if (!showsQueue) NudgeControlPill(
                     nudgeMs = nudgeMs,
                     onStep = onNudgeStep,
                     onReset = onNudgeReset,
+                )
+                if (hasQueue && !onlyLyrics) GlassActionPill(
+                    iconRes = if (showsQueue) R.drawable.rounded_lyrics else R.drawable.rounded_queue_music,
+                    label = stringResource(if (showsQueue) R.string.pcqueue_lyrics else R.string.pcqueue_title),
+                    onClick = onToggleQueue,
                 )
                 GlassActionPill(
                     iconRes = if (onlyLyrics) R.drawable.rounded_fullscreen_exit else R.drawable.rounded_fullscreen,

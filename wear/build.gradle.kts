@@ -19,8 +19,8 @@ android {
         applicationId = "net.stelnet.tools"
         minSdk = 30
         targetSdk = 37
-        versionCode = (findProperty("iiVersionCode") as String?)?.toIntOrNull() ?: 10701
-        versionName = "1.7.1"
+        versionCode = (findProperty("iiVersionCode") as String?)?.toIntOrNull() ?: 10702
+        versionName = "1.7.2"
     }
 
     val releaseSigning = signing("storeFile", "II_KEYSTORE_FILE")?.let { file ->
